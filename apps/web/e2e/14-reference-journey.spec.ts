@@ -199,6 +199,18 @@ test("the reference journey, engineer then analyst, in both themes", async ({ pa
   await captureThemes(page, "model-relations");
   await page.getByRole("button", { name: "Proposer un modèle" }).click();
   await expect(page.getByTestId("star-schema")).toBeVisible({ timeout: 120_000 });
+  // The proposal also uses the strong suggested relations: each is confirmed from
+  // « À résoudre » before the model can be validated.
+  const aside = page.getByTestId("model-aside");
+  for (let left = 10; left > 0; left--) {
+    const confirm = aside.getByRole("button", { name: "Confirmer la relation" }).first();
+    if (!(await confirm.isVisible())) break;
+    await confirm.click();
+    await expect(
+      page.getByRole("status").filter({ hasText: "Relation confirmée" }).last(),
+    ).toBeVisible();
+  }
+  await expect(page.getByTestId("validate-model")).toBeEnabled({ timeout: 60_000 });
   await page.getByTestId("validate-model").click();
   await expect(page.getByRole("status").filter({ hasText: "Modèle validé" })).toBeVisible();
   await page.getByTestId("build-model").click();
