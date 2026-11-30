@@ -235,6 +235,15 @@ test("the reference journey, engineer then analyst, in both themes", async ({ pa
     // agent suggests it (French synonyms come from the semantic layer, or a model).
     await analyst.page.getByLabel("Posez une question").fill("Amount par customer");
     await analyst.page.keyboard.press("Enter");
+    // « amount » names the revenue and the amount of the CRM orders, modelled too since
+    // their relation is suggested with confidence: the agent asks which one.
+    const options = analyst.page.getByTestId("clarify-option");
+    await expect(analyst.page.getByTestId("answer-card").or(options.first())).toBeVisible({
+      timeout: 60_000,
+    });
+    if (await options.first().isVisible()) {
+      await options.filter({ hasText: /Chiffre d.affaires/ }).click();
+    }
     await expect(analyst.page.getByTestId("answer-card")).toBeVisible({ timeout: 60_000 });
     await captureThemes(analyst.page, "agent");
     await analyst.page.getByRole("link", { name: "Ouvrir l’aperçu" }).click();

@@ -141,7 +141,9 @@ test("ambiguous question: options with counts, a term corrected, a refinement, a
   // The agent stops on the ambiguous word; each option says what it covers.
   const options = page.getByTestId("clarify-option");
   await expect(options).toHaveCount(2, { timeout: 30_000 });
-  await expect(options.first()).toContainText("€");
+  // An amount in no named currency: a number, never euros by default (MT-52).
+  await expect(options.first()).toContainText(/\d/);
+  await expect(options.first()).not.toContainText("€");
   await expect(page.getByTestId("preparation-card")).toContainText("Une précision est nécessaire");
   await captureThemes(page, "agent-clarification");
   await options.filter({ hasText: /Chiffre d.affaires/ }).click();

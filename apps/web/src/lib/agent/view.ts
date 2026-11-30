@@ -272,11 +272,13 @@ export function formatOptionCount(count: OptionCount | null | undefined): string
   if (!count) return null;
   switch (count.format) {
     case "currency":
-      return new Intl.NumberFormat("fr-FR", {
-        style: "currency",
-        currency: "EUR",
-        maximumFractionDigits: 0,
-      }).format(count.value);
+      return /^[A-Z]{3}$/.test(count.unit ?? "")
+        ? new Intl.NumberFormat("fr-FR", {
+            style: "currency",
+            currency: count.unit!,
+            maximumFractionDigits: 0,
+          }).format(count.value)
+        : new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 0 }).format(count.value);
     case "percent":
       return `${Math.round(count.value * 100)} %`;
     case "decimal":

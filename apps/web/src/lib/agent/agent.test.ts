@@ -331,7 +331,9 @@ describe("verification preview", () => {
     expect(formatOptionCount({ value: 1284, unit: "clients", format: "count" })).toMatch(
       /^1\s284 clients$/,
     );
-    expect(formatOptionCount({ value: 4994.8, unit: "", format: "currency" })).toMatch(
+    // An amount in no known currency has no symbol; in euros, the euro sign.
+    expect(formatOptionCount({ value: 4994.8, unit: "", format: "currency" })).toMatch(/^4\s995$/);
+    expect(formatOptionCount({ value: 4994.8, unit: "EUR", format: "currency" })).toMatch(
       /^4\s995\s€$/,
     );
     expect(formatOptionCount(null)).toBeNull();

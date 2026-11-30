@@ -104,7 +104,9 @@ def _float(value: Any) -> float | None:
 
 
 def format_number(value: float | None, fmt: str, unit: str | None = None) -> str:
-    """« 3 845 164 entrées », « 12 345,60 € », « 4,5 » (French typography)."""
+    """« 3 845 164 entrées », « 12 345,60 € », « 4,5 » (French typography). An amount
+    shows a currency only when it is known (« € » for EUR, else its code): never € by
+    default."""
     if value is None:
         return "—"
     if fmt == "currency":
@@ -116,8 +118,10 @@ def format_number(value: float | None, fmt: str, unit: str | None = None) -> str
     else:
         text = f"{value:,.2f}".rstrip("0").rstrip(".")
     text = text.replace(",", NARROW_SPACE).replace(".", ",")
-    if fmt == "currency" or unit == "EUR":
+    if unit == "EUR":
         return f"{text}{NARROW_SPACE}€"
+    if fmt == "currency":
+        return f"{text}{NARROW_SPACE}{unit}" if unit else text
     if fmt == "percent":
         return f"{text}{NARROW_SPACE}%"
     return f"{text} {unit}" if unit else text

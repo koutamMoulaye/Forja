@@ -824,7 +824,7 @@ class MartService:
                 total = self.semantic.scalar(layer.project_id, compiled.sql)
                 if not isinstance(total, int | float | Decimal):
                     return None
-                unit = metric.unit if metric.unit not in (None, "EUR", "lignes") else ""
+                unit = metric.unit if metric.unit not in (None, "lignes") else ""
                 return OptionCount(value=float(total), unit=unit or "", format=metric.format.value)
         except (duckdb.Error, ForjaError) as exc:
             log.warning("option_count_failed", ref=ref, error=str(exc))

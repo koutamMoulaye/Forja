@@ -13,21 +13,27 @@ export type InsightPoint = components["schemas"]["InsightPoint"];
 const integer = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 0 });
 const decimal = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 2 });
 const compact = new Intl.NumberFormat("fr-FR", { notation: "compact", maximumFractionDigits: 1 });
-const euros = new Intl.NumberFormat("fr-FR", {
-  style: "currency",
-  currency: "EUR",
-  maximumFractionDigits: 2,
-});
+const money = (code: string, digits = 2) =>
+  new Intl.NumberFormat("fr-FR", {
+    style: "currency",
+    currency: code,
+    maximumFractionDigits: digits,
+  });
+/** An ISO currency code (EUR, BRL…): an amount shows a symbol only when it is known. */
+export const isCurrencyCode = (unit: string | null | undefined): unit is string =>
+  !!unit && /^[A-Z]{3}$/.test(unit);
 const percent = new Intl.NumberFormat("fr-FR", { style: "percent", maximumFractionDigits: 1 });
 
-/** « 3 845 164 entrées », « 12 345,6 € », « 4,5 » — the unit of the metric, never € by default. */
+/** « 3 845 164 entrées », « 12 345,6 € » (EUR), « 4,5 »: the unit of the metric, never €
+ * by default. */
 export function formatValue(
   value: number | null | undefined,
   format: string | null | undefined,
   unit?: string | null,
 ): string {
   if (value === null || value === undefined || Number.isNaN(value)) return "—";
-  if (format === "currency" || unit === "EUR") return euros.format(value);
+  if (isCurrencyCode(unit)) return money(unit).format(value);
+  if (format === "currency") return decimal.format(value);
   if (format === "percent") return percent.format(value);
   const text =
     format === "integer" || Number.isInteger(value) ? integer.format(value) : decimal.format(value);
@@ -49,7 +55,7 @@ export function formatCell(
 
 /** Axis ticks: « 1,2 M », « 350 k ». */
 export function formatTick(value: number, format?: string | null): string {
-  if (format === "currency") return `${compact.format(value)} €`;
+  if (format === "currency") return compact.format(value);
   if (format === "percent") return percent.format(value);
   return Math.abs(value) >= 10_000 ? compact.format(value) : decimal.format(value);
 }
