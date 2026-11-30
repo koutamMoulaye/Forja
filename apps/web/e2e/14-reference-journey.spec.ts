@@ -202,13 +202,19 @@ test("the reference journey, engineer then analyst, in both themes", async ({ pa
   // The proposal also uses the strong suggested relations: each is confirmed from
   // « À résoudre » before the model can be validated.
   const aside = page.getByTestId("model-aside");
-  for (let left = 10; left > 0; left--) {
-    const confirm = aside.getByRole("button", { name: "Confirmer la relation" }).first();
-    if (!(await confirm.isVisible())) break;
-    await confirm.click();
-    await expect(
-      page.getByRole("status").filter({ hasText: "Relation confirmée" }).last(),
-    ).toBeVisible();
+  const toConfirm = aside.getByRole("button", { name: "Confirmer la relation" });
+  const validate = page.getByTestId("validate-model");
+  // The issues are loaded: either relations wait for confirmation, or the model is ready.
+  await expect
+    .poll(async () => (await toConfirm.count()) > 0 || (await validate.isEnabled()), {
+      timeout: 60_000,
+    })
+    .toBe(true);
+  for (let left = 10; left > 0 && (await toConfirm.count()) > 0; left--) {
+    const before = await toConfirm.count();
+    await toConfirm.first().click({ timeout: 30_000 });
+    // The list reloads after each confirmation: wait for it before the next one.
+    await expect.poll(() => toConfirm.count(), { timeout: 60_000 }).toBeLessThan(before);
   }
   await expect(page.getByTestId("validate-model")).toBeEnabled({ timeout: 60_000 });
   await page.getByTestId("validate-model").click();
