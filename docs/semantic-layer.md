@@ -74,6 +74,29 @@ historisée (SCD2) est marquée `historized` : ses attributs sont ceux valides �
 du fait. `display_attribute` désigne l'attribut utilisé quand on demande la dimension
 par son nom (« par produit » → `produit.libelle`).
 
+Lisibilité (lot 4) : une traduction fusionnée depuis une table de correspondance est le
+libellé principal (« Catégorie »), la valeur d'origine devient « Catégorie (langue
+d'origine) » et remplace une traduction manquante (`fallback`) ; les identifiants sont
+nommés par leur entité (« Identifiant produit ») ; les nombres descriptifs d'un membre
+(longueurs, poids, nombre de photos) sont masqués par défaut ; les valeurs codées
+courantes reçoivent un libellé (`value_labels` : `credit_card` → « Carte de crédit »,
+`not_defined` → « Non défini »), lu dans les graphiques, les tableaux et les data marts
+publiés, les filtres gardant la valeur stockée.
+
+### Délais et prix moyen
+
+Quand un fait porte des dates d'un même cycle (achat, livraison, livraison estimée), la
+couche propose « Délai de livraison », « Délai de livraison estimé » et « Retard de
+livraison » (positif si en retard) : moyennes en jours, non additives, avec leurs
+synonymes (délai, durée, temps de livraison, retard). Les lignes sans l'une des deux
+dates sont exclues et comptées dans un contrôle de l'aperçu. Un délai est « à propos »
+de l'entité que nomme sa date (`order_delivered_customer_date` : le client), si bien que
+« par État » y est l'état du client. Ces métriques sont `proposed` jusqu'à leur
+validation par un engineer (override `validated`). Quand le montant principal somme des
+prix unitaires sans quantité, « Prix moyen » (montant ÷ lignes) est proposé ; une somme
+ne reçoit jamais « prix » ou « tarif » comme synonyme. Les mesures techniques (nombre
+d'enregistrements) ne sont jamais montrées aux analysts ni suggérées.
+
 Hiérarchies générées : calendrier `annee > trimestre > mois > date` pour chaque
 dimension temporelle, géographie (`pays > region > departement > ville`) et catalogue
 (`categorie > sous_categorie > libelle`) quand les attributs existent. Elles sont
@@ -93,7 +116,8 @@ Une métrique se désigne par son nom (`montant`), un attribut par
   Une nouvelle version n'est créée que si le modèle Gold ou les éditions ont changé.
 - Un engineer édite par `PATCH /projects/{id}/semantic-layer` une liste d'**overrides** :
   `target` (`metric:montant`, `dimension:client`, `attribute:client.ville`), `label`,
-  `description`, `synonyms` (remplace), `add_synonyms` (ajoute), `hidden`. Les overrides
+  `description`, `synonyms` (remplace), `add_synonyms` (ajoute), `hidden`, `validated`
+  (métrique proposée), `value_labels` (libellés de valeurs codées). Les overrides
   sont stockés à part (`semantic_overrides`) et réappliqués à chaque régénération : une
   édition manuelle n'est jamais écrasée. Un override dont la cible disparaît du Gold est
   conservé et signalé dans les logs (`semantic_overrides_orphaned`).

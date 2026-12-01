@@ -318,7 +318,7 @@ the full set of 20 questions remains to be run on a cloud model
 
 ### Case 2 questions (« marketplace » fixture, several facts)
 
-`tests/agent_eval/marketplace.py`: six questions on `tests/fixtures/marketplace.py`
+`tests/agent_eval/marketplace.py`: ten questions on `tests/fixtures/marketplace.py`
 (nine files shaped like the Olist export), parser only. The model has three facts
 (sales, payments, reviews): a dimension shared by several facts is one semantic
 dimension linked to each fact; a fact reaches the dimensions of another fact sharing its

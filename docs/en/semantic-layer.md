@@ -78,7 +78,10 @@ A metric is referred to by its name (`montant`), an attribute by
 - An engineer edits with `PATCH /projects/{id}/semantic-layer` a list of
   **overrides**: `target` (`metric:montant`, `dimension:client`,
   `attribute:client.ville`), `label`, `description`, `synonyms` (replaces),
-  `add_synonyms` (adds), `hidden`. Overrides are stored apart (`semantic_overrides`) and
+  `add_synonyms` (adds), `hidden`, `validated` (a metric proposed by Forja: delays
+  between two dates), `value_labels` (readable labels of coded values, such as
+  `credit_card` → « Carte de crédit », shown in charts, tables and published data marts).
+  Overrides are stored apart (`semantic_overrides`) and
   applied again at each generation: a manual edit is never overwritten. An override
   whose target leaves the Gold model is kept and logged
   (`semantic_overrides_orphaned`).
