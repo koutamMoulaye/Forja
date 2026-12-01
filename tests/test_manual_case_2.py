@@ -234,6 +234,18 @@ def test_mt51_unique_business_names(built: GoldPlan) -> None:
     assert not [i for i in built.issues if i.code == "duplicate_name"]
 
 
+def test_mt51_business_names_keep_the_source_words(
+    case: tuple[AppState, Project, Path], built: GoldPlan
+) -> None:
+    # dim_client is read from olist_customers_dataset: a question in the words of the
+    # columns (« Amount par customer ») still finds it.
+    state, project, _ = case
+    client = state.semantic.current(project.id).dimension("client")
+    assert client is not None
+    assert {"client", "customer", "customers"} <= set(client.synonyms)
+    assert not any("olist" in s or "dataset" in s for s in client.synonyms)
+
+
 def test_mt52_amounts_are_in_no_assumed_currency(
     case: tuple[AppState, Project, Path], built: GoldPlan
 ) -> None:

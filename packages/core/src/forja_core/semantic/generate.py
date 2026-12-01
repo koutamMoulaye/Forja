@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from forja_core.gold.context import GoldContext, is_integer, is_numeric, is_temporal
 from forja_core.gold.heuristic import QUANTITY_TOKENS
-from forja_core.gold.naming import Process, entity_of_source, process_of
+from forja_core.gold.naming import Process, entity_of_source, process_of, source_words
 from forja_core.gold.plan import DATE_DIMENSION, Aggregation, Fact, GoldPlan, Measure
 from forja_core.profiling.models import PiiType
 from forja_core.relations.naming import singular
@@ -138,7 +138,7 @@ def _standard_dimensions(plan: GoldPlan, fact: Fact, ctx: GoldContext) -> list[S
                 historized=dim.scd.value == "scd2",
                 attributes=attributes,
                 hierarchies=_hierarchies(attributes),
-                synonyms=labels.dimension_synonyms(entity),
+                synonyms=_synonyms(entity, dim.source, ctx),
             )
         )
     return result
@@ -146,6 +146,16 @@ def _standard_dimensions(plan: GoldPlan, fact: Fact, ctx: GoldContext) -> list[S
 
 def dim_entity(name: str) -> str:
     return name.removeprefix("dim_")
+
+
+def _synonyms(entity: str, source: str, ctx: GoldContext) -> list[str]:
+    """The French name of the entity, and the words of the source it was read from: the
+    columns keep their names (« Amount par customer » finds dim_client read from
+    ``customers``)."""
+    words = source_words(source, ctx.sources)
+    own = [" ".join(words), " ".join(singular(w) for w in words)]
+    extra = [w for w in own if w and w.replace(" ", "_") != entity]
+    return list(dict.fromkeys([*labels.dimension_synonyms(entity), *extra]))
 
 
 def _degenerate(fact: Fact, ctx: GoldContext) -> SemanticDimension | None:
@@ -169,7 +179,7 @@ def _degenerate(fact: Fact, ctx: GoldContext) -> SemanticDimension | None:
             (a.name for a in attributes if labels.tokens(a.name) & _ID_TOKENS), None
         ),
         attributes=attributes,
-        synonyms=labels.dimension_synonyms(entity),
+        synonyms=_synonyms(entity, header, ctx),
     )
 
 
