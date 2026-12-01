@@ -54,7 +54,8 @@ STATES = {
     "RJ": ["rio de janeiro", "niteroi"],
     "MG": ["belo horizonte", "uberlandia"],
     "RS": ["porto alegre"],
-    "PR": ["curitiba", "londrina"],
+    # « maripa » looks like the first name « Maria »: never offered for it.
+    "PR": ["curitiba", "londrina", "maripa"],
 }
 CATEGORIES = {
     "beleza_saude": "health_beauty",
@@ -148,6 +149,36 @@ class Marketplace:
             if customer["customer_id"] in bought:
                 unique[customer["customer_state"]].add(customer["customer_unique_id"])
         return {k: len(v) for k, v in unique.items()}
+
+    def delivery_days_by_state(self) -> tuple[dict[str, float], int]:
+        """Average days from purchase to delivery per customer state, each order line
+        counted once (the delay is read on the sales lines), by calendar day; and the
+        number of lines left out because the order was not delivered."""
+        state_of = {c["customer_id"]: c["customer_state"] for c in self.customers}
+        orders = {o["order_id"]: o for o in self.orders}
+        days: dict[str, list[int]] = defaultdict(list)
+        missing = 0
+        for item in self.items:
+            order = orders[item["order_id"]]
+            if not order["order_delivered_customer_date"]:
+                missing += 1
+                continue
+            bought = datetime.fromisoformat(order["order_purchase_timestamp"]).date()
+            delivered = datetime.fromisoformat(order["order_delivered_customer_date"]).date()
+            days[state_of[order["customer_id"]]].append((delivered - bought).days)
+        return {k: round(sum(v) / len(v), 4) for k, v in days.items()}, missing
+
+    def average_price_by_category(self) -> dict[str, float]:
+        """Revenue divided by the number of lines, per translated category (the code
+        itself when it has no translation)."""
+        category = self.category_of_product()
+        names = {t["product_category_name"]: t["product_category_name_english"]
+                 for t in self.translation}  # fmt: skip
+        prices: dict[str, list[float]] = defaultdict(list)
+        for item in self.items:
+            code = category[item["product_id"]]
+            prices[names.get(code, code) or "Inconnu"].append(float(item["price"]))
+        return {k: round(sum(v) / len(v), 2) for k, v in prices.items()}
 
     def ordered(self) -> set[str]:
         return {i["order_id"] for i in self.items}
