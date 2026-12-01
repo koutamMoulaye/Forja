@@ -158,17 +158,46 @@ export function lineGeometry(
     path += `${drawing ? "L" : "M"}${dot.x.toFixed(1)} ${dot.y.toFixed(1)} `;
     drawing = true;
   }
-  // Labels under the axis: all of them when few, else about six, first and last kept.
-  const every = Math.max(1, Math.ceil(points.length / 6));
-  const labels = dots
-    .filter((_, index) => index % every === 0 || index === dots.length - 1)
-    .map((d) => ({ x: d.x, text: d.label }));
+  // Labels under the axis never overlap: months abbreviated (« janv. 17 »), and one label
+  // every so many points, from the width they need; the last one only when it has room.
+  const texts = dots.map((d) => shortTimeLabel(d.label));
+  const widest = Math.max(0, ...texts.map((text) => text.length)) * LABEL_CHAR_WIDTH + 10;
+  const every = Math.max(1, Math.ceil((points.length * widest) / Math.max(1, innerWidth)));
+  const kept = dots.map((_, index) => index).filter((index) => index % every === 0);
+  const last = dots.length - 1;
+  if (last > 0 && !kept.includes(last) && last - kept[kept.length - 1]! >= every) kept.push(last);
+  const labels = kept.map((index) => ({ x: dots[index]!.x, text: texts[index]! }));
   return {
     path: path.trim(),
     dots,
     ticks: ticks.map((value) => ({ y: y(value), value })),
     labels,
   };
+}
+
+// Average width of a character of the axis labels (11 px Instrument Sans), in SVG units.
+const LABEL_CHAR_WIDTH = 6.2;
+
+const SHORT_MONTHS: Record<string, string> = {
+  janvier: "janv.",
+  février: "févr.",
+  mars: "mars",
+  avril: "avr.",
+  mai: "mai",
+  juin: "juin",
+  juillet: "juil.",
+  août: "août",
+  septembre: "sept.",
+  octobre: "oct.",
+  novembre: "nov.",
+  décembre: "déc.",
+};
+
+/** « janvier 2017 » → « janv. 17 »; other labels unchanged. */
+export function shortTimeLabel(label: string): string {
+  const match = /^(\p{L}+) (\d{4})$/u.exec(label);
+  const month = match ? SHORT_MONTHS[match[1]!.toLowerCase()] : undefined;
+  return match && month ? `${month} ${match[2]!.slice(2)}` : label;
 }
 
 /** Share of the largest bar, in percent of the track (bars start at zero). */

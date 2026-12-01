@@ -163,7 +163,9 @@ function Bars({ insight }: { insight: Insight }) {
   // the members, not of their sum.
   const grouped = (insight.others ?? 0) > 0;
   const shares = barShares(grouped ? points.slice(0, -1) : points);
-  if (grouped) shares.push(100);
+  // An average cannot be added up: « Autres » then has no bar and no value.
+  const othersValued = grouped && points[points.length - 1]?.value != null;
+  if (grouped) shares.push(othersValued ? 100 : 0);
   return (
     <figure className="m-0 flex flex-col gap-1.5" data-testid="answer-bars">
       <figcaption className="sr-only">{insight.alt}</figcaption>
@@ -192,7 +194,11 @@ function Bars({ insight }: { insight: Insight }) {
               />
             </span>
             <span className="text-right whitespace-nowrap text-tx tabular-nums">
-              {formatValue(point.value, insight.format, insight.unit)}
+              {grouped && index === points.length - 1 && !othersValued ? (
+                <span className="text-tx3">voir le classement</span>
+              ) : (
+                formatValue(point.value, insight.format, insight.unit)
+              )}
             </span>
           </li>
         ))}

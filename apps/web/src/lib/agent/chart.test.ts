@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  shortTimeLabel,
   barShares,
   formatCell,
   formatValue,
@@ -44,6 +45,34 @@ describe("answer charts (MT-18)", () => {
     expect(geometry.dots[0]!.x).toBeLessThan(geometry.dots[2]!.x);
     expect(geometry.dots[2]!.y).toBeLessThan(geometry.dots[0]!.y);
     expect(geometry.labels.map((l) => l.text)).toEqual(["2021", "2022", "2023"]);
+  });
+
+  it("never lets the month labels of a year overlap", () => {
+    const months = [
+      "janvier",
+      "février",
+      "mars",
+      "avril",
+      "mai",
+      "juin",
+      "juillet",
+      "août",
+      "septembre",
+      "octobre",
+      "novembre",
+      "décembre",
+    ];
+    const geometry = lineGeometry(
+      months.map((month, index) => ({ label: `${month} 2017`, value: index * 10 })),
+      640,
+      220,
+    );
+    expect(geometry.labels[0]!.text).toBe("janv. 17");
+    const widest = Math.max(...geometry.labels.map((l) => l.text.length)) * 6.2;
+    for (let index = 1; index < geometry.labels.length; index++) {
+      expect(geometry.labels[index]!.x - geometry.labels[index - 1]!.x).toBeGreaterThan(widest);
+    }
+    expect(shortTimeLabel("T3 2024")).toBe("T3 2024");
   });
 
   it("sizes bars on the largest one", () => {

@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, Field
 
+from forja_core.semantic.labels import plural_phrase
 from forja_core.semantic.models import Additivity, TimeGrain
 
 if TYPE_CHECKING:
@@ -152,8 +153,8 @@ def time_label(value: Any, grain: TimeGrain | None) -> str:
 
 
 def _plural(label: str) -> str:
-    word = label[:1].lower() + label[1:]
-    return word if word.endswith(("s", "x", "z")) else f"{word}s"
+    """« Mode de paiement » → « modes de paiement »."""
+    return plural_phrase(label)
 
 
 def _lower(label: str) -> str:
@@ -305,7 +306,10 @@ def build_insight(
     complete = len(rows) >= row_count  # every member is here, not a sample
     total = sum(v for _, v in ranked if v is not None) if additive and single and complete else None
     positive = all((v or 0) >= 0 for _, v in ranked)
-    grouped = single and complete and row_count > MAX_BARS and total is not None and positive
+    # Beyond MAX_BARS members: the first ten and « Autres », whatever the metric. An
+    # average or a distinct count cannot be added up: « Autres » then has no value, the
+    # complete ranking gives each member's.
+    grouped = single and complete and row_count > MAX_BARS and (total is None or positive)
     visual: Visual = "bars" if single and (1 < row_count <= MAX_BARS or grouped) else "table"
     members = _plural(axis.label)
     sentences: list[str] = []
@@ -344,7 +348,10 @@ def build_insight(
         others = len(rest)
         shown = [
             *points[:TOP_BARS],
-            InsightPoint(label=OTHERS, value=sum(p.value or 0 for p in rest)),
+            InsightPoint(
+                label=OTHERS,
+                value=sum(p.value or 0 for p in rest) if total is not None else None,
+            ),
         ]
     elif visual == "bars":
         shown = points[:MAX_BARS]

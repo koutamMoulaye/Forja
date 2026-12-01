@@ -522,6 +522,17 @@ def of_entity(entity: str) -> str:
 _FEMININE_ENTITIES = frozenset({"commande", "ligne", "vente", "facture", "categorie", "ville"})
 
 
+def plural_phrase(label: str) -> str:
+    """The plural of a business label, lower-cased: the head noun takes the mark
+    (« Mode de paiement » → « modes de paiement », « État » → « états », « Ville du
+    client » → « villes du client »); a word in -s, -x, -z does not change."""
+    text = label[:1].lower() + label[1:] if label[1:2] != label[1:2].upper() else label
+    head, space, rest = text.partition(" ")
+    if not head.endswith(("s", "x", "z")):
+        head += "x" if head.endswith(("au", "eu")) else "s"
+    return f"{head}{space}{rest}"
+
+
 def plural(word: str) -> str:
     if word.endswith(("s", "x", "z")):
         return word

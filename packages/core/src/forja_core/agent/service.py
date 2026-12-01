@@ -92,7 +92,7 @@ from forja_core.locks import WarehouseLocks
 from forja_core.logging import get_logger
 from forja_core.models import ColumnSchema
 from forja_core.profiling.models import PiiType
-from forja_core.semantic.labels import plural
+from forja_core.semantic.labels import plural, plural_phrase
 from forja_core.semantic.models import SemanticLayer, TimeGrain
 from forja_core.semantic.service import SemanticService, visible
 from forja_core.semantic.text import key, words
@@ -1208,11 +1208,7 @@ def _hints(outcome: ParseOutcome) -> list[str]:
 
 def _plural(noun: str, count: float) -> str:
     """« client » → « clients »; French nouns in -s, -x, -z do not change."""
-    if count < 2 or noun.endswith(("s", "x", "z")):
-        return noun
-    first, _, rest = noun.partition(" ")
-    first += "x" if first.endswith(("au", "eu")) else "s"
-    return f"{first} {rest}".strip()
+    return noun if count < 2 else plural_phrase(noun)
 
 
 def _column_doc(column: MartColumn) -> dict[str, object]:
