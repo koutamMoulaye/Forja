@@ -143,7 +143,9 @@ test("Q3 Évolution de la fréquentation payante et gratuite par année (MT-25, 
   await expect(answer).toBeVisible({ timeout: 60_000 });
   await expect(answer.getByTestId("answer-legend").locator("li")).toHaveCount(2);
   await expect(answer.getByTestId("answer-series")).toHaveCount(2);
-  await expect(answer.getByTestId("answer-sentence")).toContainText("point bas");
+  // The summary is short; the high and low points are in its details (MT-59).
+  await answer.getByTestId("answer-details").locator("summary").click();
+  await expect(answer.getByTestId("answer-details")).toContainText("point bas");
   const { latest } = await latestIteration(page);
   expect(latest.spec.metrics).toEqual(["payant", "gratuit"]);
   await settle(page, "batch2-q3-paying-and-free");

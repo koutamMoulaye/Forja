@@ -199,6 +199,24 @@ test("the reference journey, engineer then analyst, in both themes", async ({ pa
   await captureThemes(page, "model-relations");
   await page.getByRole("button", { name: "Proposer un modèle" }).click();
   await expect(page.getByTestId("star-schema")).toBeVisible({ timeout: 120_000 });
+  // The proposal also uses the strong suggested relations: each is confirmed from
+  // « À résoudre » before the model can be validated.
+  const aside = page.getByTestId("model-aside");
+  const toConfirm = aside.getByRole("button", { name: "Confirmer la relation" });
+  const validate = page.getByTestId("validate-model");
+  // The issues are loaded: either relations wait for confirmation, or the model is ready.
+  await expect
+    .poll(async () => (await toConfirm.count()) > 0 || (await validate.isEnabled()), {
+      timeout: 60_000,
+    })
+    .toBe(true);
+  for (let left = 10; left > 0 && (await toConfirm.count()) > 0; left--) {
+    const before = await toConfirm.count();
+    await toConfirm.first().click({ timeout: 30_000 });
+    // The list reloads after each confirmation: wait for it before the next one.
+    await expect.poll(() => toConfirm.count(), { timeout: 60_000 }).toBeLessThan(before);
+  }
+  await expect(page.getByTestId("validate-model")).toBeEnabled({ timeout: 60_000 });
   await page.getByTestId("validate-model").click();
   await expect(page.getByRole("status").filter({ hasText: "Modèle validé" })).toBeVisible();
   await page.getByTestId("build-model").click();
@@ -217,6 +235,15 @@ test("the reference journey, engineer then analyst, in both themes", async ({ pa
     // agent suggests it (French synonyms come from the semantic layer, or a model).
     await analyst.page.getByLabel("Posez une question").fill("Amount par customer");
     await analyst.page.keyboard.press("Enter");
+    // « amount » names the revenue and the amount of the CRM orders, modelled too since
+    // their relation is suggested with confidence: the agent asks which one.
+    const options = analyst.page.getByTestId("clarify-option");
+    await expect(analyst.page.getByTestId("answer-card").or(options.first())).toBeVisible({
+      timeout: 60_000,
+    });
+    if (await options.first().isVisible()) {
+      await options.filter({ hasText: /Chiffre d.affaires/ }).click();
+    }
     await expect(analyst.page.getByTestId("answer-card")).toBeVisible({ timeout: 60_000 });
     await captureThemes(analyst.page, "agent");
     await analyst.page.getByRole("link", { name: "Ouvrir l’aperçu" }).click();
