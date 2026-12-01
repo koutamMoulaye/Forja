@@ -22,7 +22,7 @@ from typing import Any
 
 import duckdb
 
-from forja_core.agent.compile import CompiledMart
+from forja_core.agent.compile import CompiledMart, interval_sql
 from forja_core.agent.insight import MAX_POINTS, MINUS, NARROW_SPACE, build_insight
 from forja_core.agent.models import Control, MartPreview
 from forja_core.agent.spec import MartSpec
@@ -96,6 +96,7 @@ def build_preview(
     controls += _unknown_members(con, compiled, layer)
     controls += _time_coherence(con, compiled, spec, layer)
     controls += _empty_columns(con, compiled)
+    controls += _intervals(con, compiled, layer)
     controls += _composition(con, compiled, spec, layer)
     if int(row_count) == 0:
         controls.append(_empty(spec, layer, data_range))
@@ -468,6 +469,39 @@ def _composition(
 def _signed(value: float) -> str:
     text = f"{abs(value):,.0f}".replace(",", NARROW_SPACE)
     return f"{'+' if value >= 0 else MINUS}{text}"
+
+
+def _intervals(
+    con: duckdb.DuckDBPyConnection, compiled: CompiledMart, layer: SemanticLayer
+) -> list[Control]:
+    """A delay leaves out the rows missing one of its dates: how many, said."""
+    controls: list[Control] = []
+    for column in compiled.columns:
+        metric = layer.metric(column.ref.partition(":")[2]) if column.kind == "metric" else None
+        if metric is None:
+            continue
+        parts = [layer.metric(p or "") for p in (metric.numerator, metric.denominator)]
+        interval = next((p.interval for p in [metric, *parts] if p and p.interval), None)
+        if interval is None:
+            continue
+        [(total, missing)] = con.execute(
+            f"select count(*), count(*) filter (where {interval_sql('f', interval)} is null) "
+            f"from ({compiled.base_sql}) as f"
+        ).fetchall()
+        controls.append(
+            Control(
+                code="interval_rows",
+                status="info" if missing else "ok",
+                message=(
+                    f"{metric.label} : {missing} ligne(s) sur {total} sans l'une des deux dates, "
+                    "exclues du calcul."
+                    if missing
+                    else f"{metric.label} : toutes les lignes ont leurs deux dates."
+                ),
+                details={"metric": metric.name, "rows": total, "excluded": missing},
+            )
+        )
+    return controls
 
 
 def _empty_columns(con: duckdb.DuckDBPyConnection, compiled: CompiledMart) -> list[Control]:

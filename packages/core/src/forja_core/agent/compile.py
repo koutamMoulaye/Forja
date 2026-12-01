@@ -90,6 +90,16 @@ def _column(alias: str, column: str) -> str:
     return f"{_q(alias)}.{_q(column)}"
 
 
+def interval_sql(alias: str, interval: list[str]) -> str:
+    """Days between two YYYYMMDD date keys of the fact; null when either is unknown."""
+    start, end = (_column(alias, c) for c in interval)
+    day = "strptime(cast({} as varchar), '%Y%m%d')"
+    return (
+        f"case when {start} > 0 and {end} > 0 "
+        f"then date_diff('day', {day.format(start)}, {day.format(end)}) end"
+    )
+
+
 class _Builder:
     def __init__(self, layer: SemanticLayer, spec: MartSpec, fact: str) -> None:
         self.layer = layer
@@ -262,8 +272,12 @@ def compile_spec(
 
     base_columns = list(axis_select)
     for metric in needed.values():
-        assert metric.column is not None
-        base_columns.append(f"{_column(FACT_ALIAS, metric.column)} as {_q('_m_' + metric.name)}")
+        if metric.interval:
+            read = interval_sql(FACT_ALIAS, metric.interval)
+        else:
+            assert metric.column is not None
+            read = _column(FACT_ALIAS, metric.column)
+        base_columns.append(f"{read} as {_q('_m_' + metric.name)}")
 
     where: list[str] = []
     having: list[str] = []

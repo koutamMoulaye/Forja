@@ -60,6 +60,8 @@ def _apply(
         target.synonyms = list(dict.fromkeys([*target.synonyms, *override.add_synonyms]))
         if override.hidden is not None:
             target.hidden = override.hidden
+        if override.validated is not None and isinstance(target, Metric):
+            target.proposed = not override.validated
     return orphans
 
 

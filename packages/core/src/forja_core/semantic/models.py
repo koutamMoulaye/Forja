@@ -88,6 +88,22 @@ class Metric(BaseModel):
         description="Shown to engineers only (the number of fact rows): analysts and the "
         "agent do not see it",
     )
+    interval: list[str] | None = Field(
+        default=None,
+        min_length=2,
+        max_length=2,
+        description="Days from the first date key column of the fact to the second (a "
+        "delivery delay); rows missing either date are left out of it",
+    )
+    proposed: bool = Field(
+        default=False,
+        description="Derived by Forja (a delay between two dates): an engineer validates it",
+    )
+    about: str | None = Field(
+        default=None,
+        description="Dimension the metric is about though it does not count it (a delivery "
+        "to the customer): « par État » is then the customer's state",
+    )
 
 
 class Attribute(BaseModel):
@@ -278,6 +294,9 @@ class SemanticOverride(BaseModel):
     )
     add_synonyms: list[str] = Field(default_factory=list, description="Added to the synonyms")
     hidden: bool | None = None
+    validated: bool | None = Field(
+        default=None, description="Metric proposed by Forja: validated by an engineer"
+    )
     updated_by: str | None = None
     updated_at: datetime | None = None
 

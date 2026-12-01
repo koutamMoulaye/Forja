@@ -301,7 +301,11 @@ def _narrowed(layer: SemanticLayer, candidates: list[str], metrics: list[str]) -
     their fact only, and, for a count of an entity (« nombre de clients »), that
     entity's own attribute first (« par État » is then the customer's state)."""
     facts = {m.fact for m in (layer.metric(n) for n in metrics) if m is not None}
-    entities = {m.entity for m in (layer.metric(n) for n in metrics) if m is not None and m.entity}
+    entities = {
+        m.entity or m.about
+        for m in (layer.metric(n) for n in metrics)
+        if m is not None and (m.entity or m.about)
+    }
 
     def dimension(ref: str) -> SemanticDimension | None:
         return layer.dimension(ref.partition(":")[2].split(".")[0])
