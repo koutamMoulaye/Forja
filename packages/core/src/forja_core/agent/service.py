@@ -92,6 +92,7 @@ from forja_core.locks import WarehouseLocks
 from forja_core.logging import get_logger
 from forja_core.models import ColumnSchema
 from forja_core.profiling.models import PiiType
+from forja_core.semantic.labels import plural
 from forja_core.semantic.models import SemanticLayer, TimeGrain
 from forja_core.semantic.service import SemanticService, visible
 from forja_core.semantic.text import key, words
@@ -489,6 +490,24 @@ class MartService:
         default_year = data_range[1].year if data_range else today.year
         base = request.current_spec if iteration.refines else None
         text = iteration.effective
+        if iteration.kind == "answer" and iteration.instruction != iteration.effective:
+            # An answer typed as a whole question (« Chiffre d'affaires par État du client
+            # en 2017 ») is that question: spliced into the previous sentence, it read
+            # « SP c'est quel Chiffre d'affaires par… », and earlier choices carried over.
+            alone = parse(
+                iteration.instruction, layer, vocabulary, values=values,
+                bindings={}, today=today, default_year=default_year,
+            )  # fmt: skip
+            spec = alone.answer.mart if alone.answer and alone.answer.kind == "mart" else None
+            if spec is not None and is_new_question(
+                iteration.instruction,
+                metrics=len(spec.metrics),
+                framed=bool(spec.axes or spec.period or spec.time_grain),
+            ):
+                text = iteration.effective = iteration.instruction
+                iteration.kind, iteration.refines, base = "question", False, None
+                request.bindings = {}
+                log_line("the answer is a whole question: asked as such, earlier choices dropped")
         declined: list[str] = []
         about: str | None = None
         if iteration.kind in ("question", "refinement") and iteration.proposed is None:
@@ -555,6 +574,10 @@ class MartService:
         iteration.path = AgentPath.PARSER
         if iteration.proposed is not None:
             answer = AgentAnswer(kind="mart", mart=iteration.proposed)
+        if answer is None:
+            unnamed = _unnamed_person(layer, outcome.unknown, text)
+            if unnamed is not None:
+                answer = AgentAnswer(kind="refusal", refusal_reason=unnamed)
         if answer is None:
             # « musées labellisés »: an adjective nothing in the data names. The user says
             # what it covers; no model guesses a value for it.
@@ -898,6 +921,7 @@ class MartService:
                 salt=self.publisher.secrets.salt(request.project_id),
                 treatments=self._treatments(request, compiled, layer),
                 data_range=data_range,
+                identifiers_in_clear=request.owner_unmasked,
             )
         iteration.spec = spec
         iteration.sql = compiled.sql
@@ -1198,6 +1222,38 @@ def _column_doc(column: MartColumn) -> dict[str, object]:
     if column.pii:
         meta["pii"] = column.pii
     return {"name": column.name, "description": column.label, "meta": meta}
+
+
+_NAME_TOKENS = frozenset({"name", "nom", "prenom", "firstname", "lastname", "surname"})
+_PERSON_PII = frozenset({PiiType.FIRST_NAME, PiiType.LAST_NAME, PiiType.FULL_NAME})
+
+
+def _unnamed_person(layer: SemanticLayer, unknown: list[str], text: str) -> str | None:
+    """« Chiffre d'affaires du client Maria »: a proper noun after an entity whose data
+    hold no name. Said plainly, rather than offering a town that looks like it."""
+    tokens = re.findall(r"[\w'\u2019-]+", text)
+    proper = [
+        t for i, t in enumerate(tokens)
+        if i > 0 and t[:1].isupper() and t[1:].islower() and " ".join(key(t)) in unknown
+    ]  # fmt: skip
+    if not proper:
+        return None
+    asked = set(words(text))
+    for dim in layer.dimensions:
+        if dim.kind == "time" or not ({dim.name, *(key(dim.label))} & asked):
+            continue
+        named = any(
+            a.pii in _PERSON_PII or set(a.name.lower().split("_")) & _NAME_TOKENS
+            for a in dim.attributes
+        )
+        if not named:
+            entity = dim.label[:1].lower() + dim.label[1:]
+            return (
+                f"Les données de ce projet ne contiennent pas de noms de {plural(entity)} : "
+                f"« {proper[0]} » ne peut pas y être cherché. Les {plural(entity)} se "
+                "distinguent par leurs autres attributs (ville, État…)."
+            )
+    return None
 
 
 def selection_refs_for(layer: SemanticLayer, word: str) -> list[str]:

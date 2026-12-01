@@ -58,8 +58,12 @@ def build_preview(
     salt: bytes,
     treatments: dict[str, PiiTreatment],
     data_range: tuple[date, date] | None,
+    identifiers_in_clear: bool = True,
 ) -> MartPreview:
-    """``treatments``: by column name, how personal columns are shown to this reader."""
+    """``treatments``: by column name, how personal columns are shown to this reader.
+
+    ``identifiers_in_clear``: false for a reader without access to clear data (an
+    analyst): technical identifiers of members with no label are shortened."""
     [(row_count,)] = con.execute(f"select count(*) from ({compiled.sql})").fetchall()
     pii = {c.name: c.pii for c in compiled.columns if c.pii}
 
@@ -82,8 +86,11 @@ def build_preview(
         return rows
 
     full = shown(MAX_POINTS) if int(row_count) <= MAX_POINTS else shown(sample_rows)
-    insight = build_insight(compiled.columns, full, int(row_count), spec, layer)
-    rows = [{k: json_safe(v) for k, v in row.items()} for row in full[: int(sample_rows)]]
+    short = _shortened(full, identifier_axes(compiled, layer), salt)
+    # The sentence never quotes a raw identifier, whoever reads it.
+    insight = build_insight(compiled.columns, short, int(row_count), spec, layer)
+    kept = full if identifiers_in_clear else short
+    rows = [{k: json_safe(v) for k, v in row.items()} for row in kept[: int(sample_rows)]]
 
     controls = _reconciliation(con, compiled, spec, layer)
     controls += _unknown_members(con, compiled, layer)
@@ -102,6 +109,48 @@ def build_preview(
         controls=controls,
         insight=insight,
     )
+
+
+_ID_TOKENS = frozenset({"id", "uuid", "key", "code", "ref", "hash"})
+SHORT_ID_LENGTH = 6
+
+
+def identifier_axes(compiled: CompiledMart, layer: SemanticLayer) -> dict[str, str]:
+    """Axis columns holding a technical identifier of a member with no label (a hash
+    ``customer_unique_id``), with the entity they identify (« Client »)."""
+    found: dict[str, str] = {}
+    for column in compiled.columns:
+        if column.kind != "axis" or column.pii:
+            continue
+        attribute = layer.attribute(column.ref.partition(":")[2])
+        if attribute is None:
+            continue
+        dim, attr = attribute
+        if dim.kind == "time" or attr.data_type != "text":
+            continue
+        if set(attr.name.lower().split("_")) & _ID_TOKENS:
+            found[column.name] = dim.label
+    return found
+
+
+def short_identifier(entity: str, value: Any, salt: bytes) -> str:
+    """« Client 3f9a1c »: stable for a member, never the identifier itself."""
+    digest = pseudonymize(str(value), salt) or ""
+    return f"{entity} {digest[:SHORT_ID_LENGTH]}"
+
+
+def _shortened(
+    rows: list[dict[str, Any]], identifiers: dict[str, str], salt: bytes
+) -> list[dict[str, Any]]:
+    if not identifiers:
+        return rows
+    return [
+        {
+            k: v if k not in identifiers or v is None else short_identifier(identifiers[k], v, salt)
+            for k, v in row.items()
+        }
+        for row in rows
+    ]
 
 
 def _covered(data_range: tuple[date, date]) -> str:
