@@ -6,6 +6,8 @@ completes it through overrides, and an analyst can propose synonyms.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+
 from forja_core.profiling.naming import name_words
 from forja_core.profiling.pii import column_tokens
 from forja_core.utils import strip_accents
@@ -360,6 +362,56 @@ def time_label(level: str, role: str, column: str) -> str:
 
 def tokens(name: str) -> set[str]:
     return column_tokens(name)[1] | set(name.split("_"))
+
+
+# Words naming the value of one item, never a total.
+UNIT_VALUE_WORDS = frozenset(
+    {"prix", "tarif", "prix catalogue", "prix unitaire", "tarif unitaire", "cout unitaire"}
+)
+
+
+def is_unit_value(synonym: str) -> bool:
+    return strip_accents(synonym.lower()).strip() in UNIT_VALUE_WORDS
+
+
+# Readable labels of technical values found in many sources (statuses, payment means).
+CODE_LABELS: dict[str, str] = {
+    "credit_card": "Carte de crédit", "debit_card": "Carte de débit",
+    "not_defined": "Non défini", "undefined": "Non défini", "unknown": "Inconnu",
+    "voucher": "Bon d'achat", "bank_transfer": "Virement", "cash": "Espèces",
+    "paypal": "PayPal", "check": "Chèque", "cheque": "Chèque", "gift_card": "Carte cadeau",
+    "delivered": "Livrée", "shipped": "Expédiée", "canceled": "Annulée",
+    "cancelled": "Annulée", "invoiced": "Facturée", "processing": "En traitement",
+    "unavailable": "Indisponible", "approved": "Approuvée", "created": "Créée",
+    "pending": "En attente", "paid": "Payée", "refunded": "Remboursée",
+    "returned": "Retournée", "in_progress": "En cours", "on_hold": "En suspens",
+    "not_applicable": "Sans objet", "n_a": "Non disponible",
+}  # fmt: skip
+
+
+def code_labels(values: Iterable[str]) -> dict[str, str]:
+    """Readable labels of the coded values among ``values``."""
+    return {v: CODE_LABELS[v.lower()] for v in values if v and v.lower() in CODE_LABELS}
+
+
+# Descriptive numbers of a member (sizes, weights, counts of pictures): rarely an axis.
+DESCRIPTIVE_NUMBER_TOKENS = frozenset(
+    {
+        "length", "lenght", "width", "height", "weight", "depth", "size", "photos",
+        "photo", "pictures", "images", "cm", "mm", "kg", "g", "longueur", "largeur",
+        "hauteur", "poids", "profondeur", "taille",
+    }
+)  # fmt: skip
+
+
+def is_descriptive_number(name: str) -> bool:
+    return bool(set(name.lower().split("_")) & DESCRIPTIVE_NUMBER_TOKENS)
+
+
+# Language words ending the name of a translated column (category_name_english).
+LANGUAGE_TOKENS = frozenset(
+    {"english", "en", "french", "fr", "francais", "anglais", "translation", "translated"}
+)
 
 
 def attribute_synonyms(name: str) -> list[str]:

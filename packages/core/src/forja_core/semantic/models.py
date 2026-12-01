@@ -123,6 +123,16 @@ class Attribute(BaseModel):
         description="Degenerate attribute shared by several facts: the facts holding the "
         "column (empty: every fact of the dimension)",
     )
+    fallback: str | None = Field(
+        default=None,
+        description="Attribute of the same dimension read when this one is empty (the "
+        "original category when its translation is missing)",
+    )
+    value_labels: dict[str, str] = Field(
+        default_factory=dict,
+        description="Readable label of coded values (credit_card → Carte de crédit), shown "
+        "in charts, tables and exports; filters still read the stored value",
+    )
 
 
 class Hierarchy(BaseModel):
@@ -296,6 +306,11 @@ class SemanticOverride(BaseModel):
     hidden: bool | None = None
     validated: bool | None = Field(
         default=None, description="Metric proposed by Forja: validated by an engineer"
+    )
+    value_labels: dict[str, str] | None = Field(
+        default=None,
+        description="Attribute: readable labels of coded values, merged into the generated "
+        "ones (an empty label restores the stored value)",
     )
     updated_by: str | None = None
     updated_at: datetime | None = None

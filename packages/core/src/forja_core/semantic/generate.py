@@ -133,6 +133,11 @@ def _standard_dimensions(plan: GoldPlan, fact: Fact, ctx: GoldContext) -> list[S
             attributes += [
                 _attribute(ctx, lookup.source, a.column, a.name, entity) for a in lookup.attributes
             ]
+        display = _display(attributes, dim.natural_key, entity)
+        display = _translated(attributes, display)
+        _polish(attributes, labels.entity_label(entity))
+        sources = [dim.source, *(lookup.source for lookup in dim.lookups)]
+        _value_labels(attributes, ctx, sources)
         result.append(
             SemanticDimension(
                 name=name,
@@ -142,7 +147,7 @@ def _standard_dimensions(plan: GoldPlan, fact: Fact, ctx: GoldContext) -> list[S
                 table=dim.name,
                 fact_key=fk.name,
                 table_key=dim.surrogate_key,
-                display_attribute=_display(attributes, dim.natural_key, entity),
+                display_attribute=display,
                 historized=dim.scd.value == "scd2",
                 attributes=attributes,
                 hierarchies=_hierarchies(attributes),
@@ -150,6 +155,57 @@ def _standard_dimensions(plan: GoldPlan, fact: Fact, ctx: GoldContext) -> list[S
             )
         )
     return result
+
+
+def _translated(attributes: list[Attribute], display: str | None) -> str | None:
+    """A translation merged from a lookup (category_name_english) is the main label:
+    « Catégorie » holds the translated value, the original one becomes « Catégorie (langue
+    d'origine) ». Returns the display attribute, moved to the translation if it was the
+    original."""
+    by_name = {a.name: a for a in attributes}
+    for attribute in attributes:
+        words = attribute.name.split("_")
+        if not words or words[-1] not in labels.LANGUAGE_TOKENS:
+            continue
+        original = by_name.get("_".join(words[:-1]))
+        if original is None:
+            continue
+        base = original.label
+        attribute.label = base
+        attribute.synonyms = list(dict.fromkeys([*original.synonyms, *attribute.synonyms]))
+        attribute.fallback = original.name
+        original.label = f"{base} (langue d'origine)"
+        original.synonyms = [original.label.lower(), f"{base.lower()} d'origine"]
+        if display == original.name:
+            display = attribute.name
+    return display
+
+
+def _polish(attributes: list[Attribute], entity_label: str) -> None:
+    """Identifiers named by their entity (« Identifiant produit »); descriptive numbers
+    (lengths, weights, number of photos) hidden by default, an engineer shows them."""
+    for attribute in attributes:
+        if attribute.label in ("Identifiant", "Identifiant unique"):
+            attribute.label = f"{attribute.label} {entity_label.lower()}"
+            attribute.synonyms = list(dict.fromkeys([attribute.label.lower(), *attribute.synonyms]))
+        if attribute.data_type == "number" and labels.is_descriptive_number(attribute.name):
+            attribute.hidden = True
+
+
+def _value_labels(attributes: list[Attribute], ctx: GoldContext, sources: list[str]) -> None:
+    """Readable labels of coded values (credit_card → Carte de crédit), read from the
+    most frequent values of the profile (they never leave this process)."""
+    for attribute in attributes:
+        if attribute.data_type != "text" or attribute.pii is not None:
+            continue
+        for source in sources:
+            silver = ctx.sources.get(source)
+            profile = silver.profiles.get(attribute.column) if silver else None
+            if profile is not None:
+                found = labels.code_labels(str(v.value) for v in profile.top_values)
+                if found:
+                    attribute.value_labels = found
+                break
 
 
 def dim_entity(name: str) -> str:
@@ -177,6 +233,8 @@ def _degenerate(fact: Fact, ctx: GoldContext) -> SemanticDimension | None:
     for attribute in attributes:
         if labels.tokens(attribute.name) & _ID_TOKENS:
             attribute.filterable = False  # identifiers: too many values to resolve
+    _polish(attributes, labels.entity_label(entity))
+    _value_labels(attributes, ctx, [fact.source, *(j.source for j in fact.joins)])
     return SemanticDimension(
         name=entity,
         label=labels.entity_label(entity),
@@ -569,6 +627,25 @@ def _fact_metrics(
                 )
             )
 
+    if (
+        amount is not None
+        and lines is not None
+        and quantity in (None, lines)
+        and labels.tokens(amount.column or amount.name) & PRICE_TOKENS
+        and "prix_moyen" not in by_name
+    ):
+        # The amount sums the price of each line: the average price is per line.
+        average_price = _ratio(
+            "prix_moyen",
+            "Prix moyen",
+            amount,
+            lines,
+            f"{amount.label} divisé par le nombre de lignes : prix moyen d'un article",
+        )
+        average_price.synonyms = list(labels.METRIC_SYNONYMS.get("prix_moyen", []))
+        metrics.append(average_price)
+        by_name["prix_moyen"] = average_price
+
     # Unit values are never averaged: a price is the ratio of an amount by a quantity.
     for measure in fact.measures:
         if measure.aggregation not in (Aggregation.AVG, Aggregation.NONE):
@@ -747,7 +824,7 @@ _DELAYS: tuple[tuple[str, str, str, str, list[str]], ...] = (
         "livraison",
         "delai_livraison",
         "Délai de livraison",
-        ["délai", "délai de livraison", "durée de livraison", "temps de livraison"],
+        ["délai", "délai moyen", "durée de livraison", "temps de livraison"],
     ),
     (
         "achat",
@@ -761,7 +838,7 @@ _DELAYS: tuple[tuple[str, str, str, str, list[str]], ...] = (
         "livraison",
         "retard_livraison",
         "Retard de livraison",
-        ["retard", "retard de livraison", "avance"],
+        ["retard", "retard moyen", "avance"],
     ),
 )
 
@@ -850,7 +927,7 @@ def _averaged(label: str) -> list[str]:
     head, _, rest = label.lower().partition(" ")
     feminine = head.endswith("e")
     average = "moyenne" if feminine else "moyen"
-    return [f"{head} {average} {rest}".strip(), f"{head} {average}", f"{average} {head}"]
+    return [f"{head} {average} {rest}".strip()]
 
 
 def _delay_fact(plan: GoldPlan) -> Fact | None:

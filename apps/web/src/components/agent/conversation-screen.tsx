@@ -279,7 +279,7 @@ function Thread({
   const iterations = request.iterations ?? [];
   const last = iterations.length - 1;
   const previewHref = `/projects/${shell.project.id}/marts/${request.id}/preview`;
-  const metrics = (layer.data?.metrics ?? []).filter((m) => !m.hidden).map((m) => m.label);
+  const metrics = (layer.data?.metrics ?? []).filter((m) => !m.hidden && !m.technical).map((m) => m.label);
   const ready = previewedIteration(request);
   const validate = (destination: Destination) =>
     actions.validate.mutate(

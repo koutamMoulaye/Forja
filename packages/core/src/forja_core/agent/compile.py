@@ -90,6 +90,17 @@ def _column(alias: str, column: str) -> str:
     return f"{_q(alias)}.{_q(column)}"
 
 
+def labelled(expression: str, value_labels: dict[str, str]) -> str:
+    """Coded values read with their labels (credit_card → Carte de crédit)."""
+    if not value_labels:
+        return expression
+    cases = " ".join(
+        f"when {sql_literal(code)} then {sql_literal(label)}"
+        for code, label in sorted(value_labels.items())
+    )
+    return f"case cast({expression} as varchar) {cases} else cast({expression} as varchar) end"
+
+
 def interval_sql(alias: str, interval: list[str]) -> str:
     """Days between two YYYYMMDD date keys of the fact; null when either is unknown."""
     start, end = (_column(alias, c) for c in interval)
@@ -126,7 +137,14 @@ class _Builder:
             if attribute.column not in self.bridged[dim.name]:
                 self.bridged[dim.name].append(attribute.column)
         alias = FACT_ALIAS if dim.kind == "degenerate" else dim.name
-        return _column(alias, attribute.column)
+        column = _column(alias, attribute.column)
+        other = dim.attribute(attribute.fallback) if attribute.fallback else None
+        if other is None:
+            return column
+        # A missing translation reads the original value rather than an empty member.
+        if dim.bridge is not None and other.column not in self.bridged[dim.name]:
+            self.bridged[dim.name].append(other.column)
+        return f"coalesce({column}, {_column(alias, other.column)})"
 
     def time_sql(self) -> str:
         assert self.spec.time_dimension is not None
@@ -218,7 +236,9 @@ def compile_spec(
         assert found is not None
         dim, attribute = found
         name = output_name(attribute.name, f"{dim.name}_{attribute.name}")
-        axis_select.append(f"{builder.attribute_sql(ref)} as {_q(name)}")
+        axis_select.append(
+            f"{labelled(builder.attribute_sql(ref), attribute.value_labels)} as {_q(name)}"
+        )
         axis_names.append(name)
         if (
             dim.kind == "standard"
