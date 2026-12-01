@@ -470,6 +470,18 @@
             "title": "Facts",
             "type": "array"
           },
+          "fallback": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Attribute of the same dimension read when this one is empty (the original category when its translation is missing)",
+            "title": "Fallback"
+          },
           "filterable": {
             "default": false,
             "description": "Values can be resolved locally to filter on them",
@@ -506,6 +518,14 @@
             },
             "title": "Synonyms",
             "type": "array"
+          },
+          "value_labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Readable label of coded values (credit_card → Carte de crédit), shown in charts, tables and exports; filters still read the stored value",
+            "title": "Value Labels",
+            "type": "object"
           }
         },
         "required": [
@@ -5831,6 +5851,18 @@
       },
       "Metric": {
         "properties": {
+          "about": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Dimension the metric is about though it does not count it (a delivery to the customer): « par État » is then the customer's state",
+            "title": "About"
+          },
           "additivity": {
             "$ref": "#/components/schemas/Additivity"
           },
@@ -5909,6 +5941,23 @@
             "title": "Hidden",
             "type": "boolean"
           },
+          "interval": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 2,
+                "minItems": 2,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Days from the first date key column of the fact to the second (a delivery delay); rows missing either date are left out of it",
+            "title": "Interval"
+          },
           "kind": {
             "default": "aggregate",
             "enum": [
@@ -5953,6 +6002,12 @@
             },
             "title": "Parts",
             "type": "array"
+          },
+          "proposed": {
+            "default": false,
+            "description": "Derived by Forja (a delay between two dates): an engineer validates it",
+            "title": "Proposed",
+            "type": "boolean"
           },
           "synonyms": {
             "items": {
@@ -8978,6 +9033,33 @@
               }
             ],
             "title": "Updated By"
+          },
+          "validated": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Metric proposed by Forja: validated by an engineer",
+            "title": "Validated"
+          },
+          "value_labels": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Attribute: readable labels of coded values, merged into the generated ones (an empty label restores the stored value)",
+            "title": "Value Labels"
           }
         },
         "required": [

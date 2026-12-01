@@ -2085,6 +2085,11 @@ export type components = {
              */
             facts?: string[];
             /**
+             * Fallback
+             * @description Attribute of the same dimension read when this one is empty (the original category when its translation is missing)
+             */
+            fallback?: string | null;
+            /**
              * Filterable
              * @description Values can be resolved locally to filter on them
              * @default false
@@ -2103,6 +2108,13 @@ export type components = {
             pii?: components["schemas"]["PiiType"] | null;
             /** Synonyms */
             synonyms?: string[];
+            /**
+             * Value Labels
+             * @description Readable label of coded values (credit_card → Carte de crédit), shown in charts, tables and exports; filters still read the stored value
+             */
+            value_labels?: {
+                [key: string]: string;
+            };
         };
         /** AuditEntry */
         AuditEntry: {
@@ -4421,6 +4433,11 @@ export type components = {
         };
         /** Metric */
         Metric: {
+            /**
+             * About
+             * @description Dimension the metric is about though it does not count it (a delivery to the customer): « par État » is then the customer's state
+             */
+            about?: string | null;
             additivity: components["schemas"]["Additivity"];
             aggregation?: components["schemas"]["MetricAggregation"] | null;
             /**
@@ -4464,6 +4481,11 @@ export type components = {
              */
             hidden: boolean;
             /**
+             * Interval
+             * @description Days from the first date key column of the fact to the second (a delivery delay); rows missing either date are left out of it
+             */
+            interval?: string[] | null;
+            /**
              * Kind
              * @default aggregate
              * @enum {string}
@@ -4488,6 +4510,12 @@ export type components = {
              * @description Metrics this total is the sum of in the source (total = payant + gratuit): the preview measures the gap when the source disagrees with itself
              */
             parts?: string[];
+            /**
+             * Proposed
+             * @description Derived by Forja (a delay between two dates): an engineer validates it
+             * @default false
+             */
+            proposed: boolean;
             /** Synonyms */
             synonyms?: string[];
             /**
@@ -5770,6 +5798,18 @@ export type components = {
             updated_at?: string | null;
             /** Updated By */
             updated_by?: string | null;
+            /**
+             * Validated
+             * @description Metric proposed by Forja: validated by an engineer
+             */
+            validated?: boolean | null;
+            /**
+             * Value Labels
+             * @description Attribute: readable labels of coded values, merged into the generated ones (an empty label restores the stored value)
+             */
+            value_labels?: {
+                [key: string]: string;
+            } | null;
         };
         /** SemanticPatch */
         SemanticPatch: {
