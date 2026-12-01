@@ -26,6 +26,7 @@ from forja_core.agent.spec import (
     Period,
 )
 from forja_core.agent.vocabulary import Match, Vocabulary
+from forja_core.semantic.labels import of_entity
 from forja_core.semantic.models import SemanticDimension, SemanticLayer, TimeGrain
 from forja_core.semantic.text import STOPWORDS, key, words
 from forja_core.utils import slugify
@@ -254,7 +255,11 @@ def _label(layer: SemanticLayer, ref: str) -> tuple[str, str]:
         dim, attribute = found
         label = dim.label if attribute.name == dim.display_attribute else attribute.label
         if value:
-            return value, f"{label} · {dim.label}" if label != dim.label else label
+            # « SP (État du client) », « sp (Ville du vendeur) »: a value always says whose
+            # attribute it is, so two places holding it are never confused.
+            if label == dim.label or dim.kind == "time":
+                return f"{value} ({label})", label
+            return f"{value} ({label} {of_entity(dim.name)})", f"{label} · {dim.label}"
         if dim.kind == "time":
             return label, dim.label
         return label, f"{dim.label} · axe d'analyse" if label != dim.label else "Axe d'analyse"
@@ -547,7 +552,10 @@ def parse(
     seen: list[Match] = []
     entity_spans: dict[int, str] = {}  # last word of an entity named -> its dimension
 
+    consumed: set[int] = set()  # matches read as the entity of the attribute before
     for index, match in enumerate(resolved):
+        if index in consumed:
+            continue
         span = range(match.start, match.end + 1)
         filled = [r for r in match.refs if r.startswith("filled:")]
         if filled:
@@ -624,6 +632,15 @@ def parse(
                     if r.startswith("attribute:")
                 }
                 attributes = attributes & near or attributes
+                # « du client SP »: the entity named next to it decides too.
+                entities = {
+                    r.partition(":")[2].split(".")[0]
+                    for m in resolved[max(0, index - 2) : index + 3]
+                    if m is not match
+                    for r in m.refs
+                    if r.startswith("dimension:")
+                }
+                attributes = {a for a in attributes if a.split(".")[0] in entities} or attributes
                 if len(attributes) > 1:
                     ask = clarification(layer, _surface(match), value_refs)
                     if ask is not None:
@@ -749,6 +766,20 @@ def parse(
                     matched.append(attribute_refs[0])
                     seen.append(match)
                     continue
+        if len(candidates) > 1 and nxt is not None and nxt.start - match.end <= 3:
+            # « État du client », « état de la commande »: the entity named right after
+            # says whose attribute it is.
+            named = {
+                r.partition(":")[2].split(".")[0]
+                for r in nxt.refs
+                if r.startswith(("dimension:", "attribute:"))
+            }
+            qualified = [c for c in candidates if c.partition(":")[2].split(".")[0] in named]
+            if qualified and len(qualified) < len(candidates):
+                candidates = qualified
+                attribute_refs = [c for c in attribute_refs if c in candidates] or candidates
+                consumed.add(index + 1)
+                state.use(*range(match.end + 1, nxt.end + 1))
         if len(candidates) > 1:
             candidates = _narrowed(layer, candidates, metrics)
             attribute_refs = [c for c in attribute_refs if c in candidates] or attribute_refs
