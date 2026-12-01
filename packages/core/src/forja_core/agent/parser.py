@@ -342,8 +342,9 @@ def clarification(
 
 
 def _value_prefix(layer_values: dict[str, list[str]], attribute_ref: str, word: str) -> str | None:
-    """« segment pro » → professionnel: a unique value of that attribute starting with it."""
-    if len(word) < 3:
+    """« segment pro » → professionnel: a unique value of that attribute starting with it.
+    A grammar word is never a value (« catégories par CA » is not « party_supplies »)."""
+    if len(word) < 3 or word in STOPWORDS or word in AXIS_MARKERS:
         return None
     candidates = [
         v for v in layer_values.get(attribute_ref, []) if key(v)[:1] and key(v)[0].startswith(word)
