@@ -22,7 +22,7 @@ from typing import Any
 
 import duckdb
 
-from forja_core.agent.compile import CompiledMart
+from forja_core.agent.compile import CompiledMart, interval_sql
 from forja_core.agent.insight import MAX_POINTS, MINUS, NARROW_SPACE, build_insight
 from forja_core.agent.models import Control, MartPreview
 from forja_core.agent.spec import MartSpec
@@ -58,8 +58,12 @@ def build_preview(
     salt: bytes,
     treatments: dict[str, PiiTreatment],
     data_range: tuple[date, date] | None,
+    identifiers_in_clear: bool = True,
 ) -> MartPreview:
-    """``treatments``: by column name, how personal columns are shown to this reader."""
+    """``treatments``: by column name, how personal columns are shown to this reader.
+
+    ``identifiers_in_clear``: false for a reader without access to clear data (an
+    analyst): technical identifiers of members with no label are shortened."""
     [(row_count,)] = con.execute(f"select count(*) from ({compiled.sql})").fetchall()
     pii = {c.name: c.pii for c in compiled.columns if c.pii}
 
@@ -82,13 +86,17 @@ def build_preview(
         return rows
 
     full = shown(MAX_POINTS) if int(row_count) <= MAX_POINTS else shown(sample_rows)
-    insight = build_insight(compiled.columns, full, int(row_count), spec, layer)
-    rows = [{k: json_safe(v) for k, v in row.items()} for row in full[: int(sample_rows)]]
+    short = _shortened(full, identifier_axes(compiled, layer), salt)
+    # The sentence never quotes a raw identifier, whoever reads it.
+    insight = build_insight(compiled.columns, short, int(row_count), spec, layer)
+    kept = full if identifiers_in_clear else short
+    rows = [{k: json_safe(v) for k, v in row.items()} for row in kept[: int(sample_rows)]]
 
     controls = _reconciliation(con, compiled, spec, layer)
     controls += _unknown_members(con, compiled, layer)
     controls += _time_coherence(con, compiled, spec, layer)
     controls += _empty_columns(con, compiled)
+    controls += _intervals(con, compiled, layer)
     controls += _composition(con, compiled, spec, layer)
     if int(row_count) == 0:
         controls.append(_empty(spec, layer, data_range))
@@ -102,6 +110,48 @@ def build_preview(
         controls=controls,
         insight=insight,
     )
+
+
+_ID_TOKENS = frozenset({"id", "uuid", "key", "code", "ref", "hash"})
+SHORT_ID_LENGTH = 6
+
+
+def identifier_axes(compiled: CompiledMart, layer: SemanticLayer) -> dict[str, str]:
+    """Axis columns holding a technical identifier of a member with no label (a hash
+    ``customer_unique_id``), with the entity they identify (« Client »)."""
+    found: dict[str, str] = {}
+    for column in compiled.columns:
+        if column.kind != "axis" or column.pii:
+            continue
+        attribute = layer.attribute(column.ref.partition(":")[2])
+        if attribute is None:
+            continue
+        dim, attr = attribute
+        if dim.kind == "time" or attr.data_type != "text":
+            continue
+        if set(attr.name.lower().split("_")) & _ID_TOKENS:
+            found[column.name] = dim.label
+    return found
+
+
+def short_identifier(entity: str, value: Any, salt: bytes) -> str:
+    """« Client 3f9a1c »: stable for a member, never the identifier itself."""
+    digest = pseudonymize(str(value), salt) or ""
+    return f"{entity} {digest[:SHORT_ID_LENGTH]}"
+
+
+def _shortened(
+    rows: list[dict[str, Any]], identifiers: dict[str, str], salt: bytes
+) -> list[dict[str, Any]]:
+    if not identifiers:
+        return rows
+    return [
+        {
+            k: v if k not in identifiers or v is None else short_identifier(identifiers[k], v, salt)
+            for k, v in row.items()
+        }
+        for row in rows
+    ]
 
 
 def _covered(data_range: tuple[date, date]) -> str:
@@ -419,6 +469,39 @@ def _composition(
 def _signed(value: float) -> str:
     text = f"{abs(value):,.0f}".replace(",", NARROW_SPACE)
     return f"{'+' if value >= 0 else MINUS}{text}"
+
+
+def _intervals(
+    con: duckdb.DuckDBPyConnection, compiled: CompiledMart, layer: SemanticLayer
+) -> list[Control]:
+    """A delay leaves out the rows missing one of its dates: how many, said."""
+    controls: list[Control] = []
+    for column in compiled.columns:
+        metric = layer.metric(column.ref.partition(":")[2]) if column.kind == "metric" else None
+        if metric is None:
+            continue
+        parts = [layer.metric(p or "") for p in (metric.numerator, metric.denominator)]
+        interval = next((p.interval for p in [metric, *parts] if p and p.interval), None)
+        if interval is None:
+            continue
+        [(total, missing)] = con.execute(
+            f"select count(*), count(*) filter (where {interval_sql('f', interval)} is null) "
+            f"from ({compiled.base_sql}) as f"
+        ).fetchall()
+        controls.append(
+            Control(
+                code="interval_rows",
+                status="info" if missing else "ok",
+                message=(
+                    f"{metric.label} : {missing} ligne(s) sur {total} sans l'une des deux dates, "
+                    "exclues du calcul."
+                    if missing
+                    else f"{metric.label} : toutes les lignes ont leurs deux dates."
+                ),
+                details={"metric": metric.name, "rows": total, "excluded": missing},
+            )
+        )
+    return controls
 
 
 def _empty_columns(con: duckdb.DuckDBPyConnection, compiled: CompiledMart) -> list[Control]:

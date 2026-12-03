@@ -219,6 +219,15 @@ export function SemanticScreen() {
                       technique
                     </span>
                   ) : null}
+                  {row.proposed ? (
+                    <span
+                      className="flex-none rounded-full bg-acc-soft px-2 py-px text-[11.5px] font-medium text-acc-tx"
+                      title="Proposée par Forja à partir de deux dates : à valider par un engineer."
+                      data-testid="proposed-badge"
+                    >
+                      à valider
+                    </span>
+                  ) : null}
                   {row.hidden ? (
                     <EyeSlash size={15} className="flex-none text-tx3" aria-label="Masqué" />
                   ) : null}
@@ -472,14 +481,22 @@ function EditPanel({
   const [description, setDescription] = useState(row.description);
   const [synonyms, setSynonyms] = useState(row.synonyms);
   const [hidden, setHidden] = useState(row.hidden);
+  const [validated, setValidated] = useState(!row.proposed);
   const [term, setTerm] = useState("");
   const metric = tab === "metrics" ? findMetric(layer, row.key) : undefined;
   const attribute = tab === "dimensions" ? findAttribute(layer, row.key) : null;
+  const codes = attribute?.attribute.value_labels ?? {};
+  const [valueLabels, setValueLabels] = useState<Record<string, string>>(codes);
+  const valueLabelsChanged = Object.keys(codes).some(
+    (code) => (valueLabels[code] ?? "") !== codes[code],
+  );
   const synonymsChanged = synonyms.join("\u0000") !== row.synonyms.join("\u0000");
   const changed =
     label !== row.label ||
     description !== row.description ||
     hidden !== row.hidden ||
+    validated !== !row.proposed ||
+    valueLabelsChanged ||
     synonymsChanged;
 
   const save = useMutation({
@@ -497,6 +514,8 @@ function EditPanel({
                 ...(description !== row.description ? { description } : {}),
                 ...(synonymsChanged ? { synonyms } : {}),
                 ...(hidden !== row.hidden ? { hidden } : {}),
+                ...(validated !== !row.proposed ? { validated } : {}),
+                ...(valueLabelsChanged ? { value_labels: valueLabels } : {}),
               },
             ],
           },
@@ -604,6 +623,27 @@ function EditPanel({
             </div>
           </>
         ) : null}
+        {attribute && Object.keys(codes).length ? (
+          <div className="flex flex-col gap-1.5" data-testid="value-labels">
+            <span className="text-meta font-semibold text-tx2">Libellés des valeurs</span>
+            <span className="text-meta leading-[1.45] text-tx3">
+              Lus dans les graphiques, les tableaux et les exports ; les filtres gardent la valeur
+              stockée.
+            </span>
+            {Object.keys(codes).map((code) => (
+              <label key={code} className="flex items-center gap-2 text-[13.5px] text-tx2">
+                <span className="w-[40%] flex-none truncate font-mono text-[13px]">{code}</span>
+                <Input
+                  variant="outline"
+                  aria-label={`Libellé de ${code}`}
+                  value={valueLabels[code] ?? ""}
+                  disabled={readOnly}
+                  onChange={(e) => setValueLabels({ ...valueLabels, [code]: e.target.value })}
+                />
+              </label>
+            ))}
+          </div>
+        ) : null}
         {attribute ? (
           <div className="flex flex-col gap-1.5 text-meta font-semibold text-tx2">
             Colonne
@@ -659,6 +699,24 @@ function EditPanel({
             </div>
           ) : null}
         </div>
+        {row.proposed ? (
+          <label className="flex items-start gap-2.5 text-[13.5px] text-tx2">
+            <Checkbox
+              checked={validated}
+              disabled={readOnly}
+              onCheckedChange={(checked) => setValidated(checked === true)}
+              className="mt-0.5"
+              data-testid="validate-metric"
+            />
+            <span>
+              <span className="font-medium text-tx">Valider cette métrique</span>
+              <span className="block text-meta text-tx3">
+                Proposée par Forja à partir de deux dates ; les lignes sans l’une des dates sont
+                exclues du calcul.
+              </span>
+            </span>
+          </label>
+        ) : null}
         <label className="flex items-start gap-2.5 text-[13.5px] text-tx2">
           <Checkbox
             checked={hidden}

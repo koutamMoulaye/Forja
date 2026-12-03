@@ -23,7 +23,7 @@ def _candidates(layer: SemanticLayer, year: int) -> Iterator[str]:
     # Business metrics first: the default ones, then those named without a technical
     # qualifier (« Nombre de lignes (lignes commande) » is a modelling detail).
     metrics: list[Metric] = sorted(
-        layer.metrics,
+        (m for m in layer.metrics if not m.hidden and not m.technical),
         key=lambda m: (not m.default, "(" in m.label, m.kind != "aggregate", m.name),
     )
     # Axes people name: a dimension's display attribute, or an attribute with synonyms;

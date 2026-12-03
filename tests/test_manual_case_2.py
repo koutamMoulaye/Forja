@@ -27,6 +27,7 @@ from forja_core.gold.validation import validate_model
 from forja_core.jobs.models import JobStatus, JobType, RunRequest
 from forja_core.models import Project, ProjectCreate
 from forja_core.relations.models import RelationStatus
+from forja_core.semantic.labels import CODE_LABELS
 from forja_core.semantic.models import MetricFormat
 from forja_core.silver.tables import TableLayer
 from forja_llm import LLMProvider, LLMSettings
@@ -292,7 +293,9 @@ def test_agent_answers_match_the_sources(
     by_type = {r["payment_type"]: r["payment_value"] for r in _ask(
         state, project, "Montant total payé par mode de paiement"
     )}  # fmt: skip
-    assert {k: round(float(v), 2) for k, v in by_type.items()} == DATA.paid_by_type()
+    # Coded values are read with their labels (credit_card → Carte de crédit).
+    expected = {CODE_LABELS.get(k, k): v for k, v in DATA.paid_by_type().items()}
+    assert {k: round(float(v), 2) for k, v in by_type.items()} == expected
     states = {r["customer_state"]: r["nb_clients"] for r in _ask(
         state, project, "Nombre de clients par État"
     )}  # fmt: skip
@@ -301,11 +304,13 @@ def test_agent_answers_match_the_sources(
         state, project, "Chiffre d'affaires par mois en 2017"
     )}  # fmt: skip
     assert {k: round(float(v), 2) for k, v in months.items()} == DATA.revenue_by_month(2017)
+    # « Catégorie » is the translated name; a category with no translation keeps its own.
     scores = {
-        r["product_category_name"] or "Inconnu": r["review_score_moyen"]
+        r["product_category_name_english"] or "Inconnu": r["review_score_moyen"]
         for r in _ask(state, project, "Note moyenne des avis par catégorie")
     }
-    expected = DATA.score_by_category()
+    expected = {mp.CATEGORIES.get(k, k): v for k, v in DATA.score_by_category().items()}
+    assert mp.UNTRANSLATED in expected
     assert {k: round(float(v), 4) for k, v in scores.items()} == expected
 
 

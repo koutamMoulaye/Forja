@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from tests.agent_eval.cases import Case, ExpectedMart
+from tests.agent_eval.cases import Case, ExpectedMart, ExpectedRefusal
 
 TODAY = "2025-01-15"
 Y2017 = (date(2017, 1, 1), date(2017, 12, 31))
@@ -33,7 +33,7 @@ CASES: tuple[Case, ...] = (
         "o03",
         "simple",
         "Top 10 des catégories de produits par chiffre d'affaires",
-        ExpectedMart(("price",), ("produit.product_category_name",), limit=10),
+        ExpectedMart(("price",), ("produit.product_category_name_english",), limit=10),
     ),
     Case(
         "o04",
@@ -51,6 +51,27 @@ CASES: tuple[Case, ...] = (
         "o06",
         "simple",
         "Note moyenne des avis par catégorie",
-        ExpectedMart(("review_score_moyen",), ("produit.product_category_name",)),
+        ExpectedMart(("review_score_moyen",), ("produit.product_category_name_english",)),
+    ),
+    # Batch 4: the wording of the column and the French one give the same mart.
+    Case(
+        "o07",
+        "simple",
+        "Chiffre d'affaires par customer state en 2017",
+        ExpectedMart(("price",), ("client.customer_state",), period=Y2017),
+    ),
+    Case(
+        "o08",
+        "simple",
+        "Délai moyen de livraison par État",
+        ExpectedMart(("delai_livraison",), ("client.customer_state",)),
+    ),
+    # No name of a customer in the data: said plainly, never a town that looks like it.
+    Case("o09", "hors_perimetre", "Chiffre d'affaires du client Maria", ExpectedRefusal()),
+    Case(
+        "o10",
+        "simple",
+        "Prix moyen par catégorie",
+        ExpectedMart(("prix_moyen",), ("produit.product_category_name_english",)),
     ),
 )

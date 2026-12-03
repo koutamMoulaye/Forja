@@ -66,6 +66,14 @@ def _same(word: str, candidate: str) -> bool:
     return SequenceMatcher(None, word, candidate).ratio() >= _FUZZY_RATIO
 
 
+def _same_value(word: str, value_word: str) -> bool:
+    """A value is never matched by a close spelling (« Maria » is not the town
+    « maripa »): the same word, case, accents and a plural aside."""
+    if word == value_word:
+        return True
+    return min(len(word), len(value_word)) >= 4 and word.rstrip("sx") == value_word.rstrip("sx")
+
+
 class Vocabulary:
     def __init__(self, entries: Iterable[Entry]) -> None:
         self.entries = [e for e in entries if e.phrase]
@@ -146,7 +154,7 @@ class Vocabulary:
                     run = question_words[k : k + size]
                     if any(k + j in skip for j in range(size)):
                         continue
-                    if all(_same(w, p) for w, p in zip(run, entry.phrase, strict=True)):
+                    if all(_same_value(w, p) for w, p in zip(run, entry.phrase, strict=True)):
                         found((k, k + size - 1), entry, tuple(run) == entry.phrase)
                 continue
             for k in range(len(content) - size + 1):

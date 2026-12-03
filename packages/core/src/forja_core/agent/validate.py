@@ -23,7 +23,10 @@ from forja_core.agent.spec import (
     OrderBy,
     Period,
 )
-from forja_core.semantic.labels import is_feminine
+from forja_core.gold.naming import ENTITY_WORDS
+from forja_core.profiling.naming import name_words
+from forja_core.relations.naming import singular
+from forja_core.semantic.labels import is_feminine, plural
 from forja_core.semantic.models import (
     Attribute,
     MetricAggregation,
@@ -430,14 +433,39 @@ def _bridged(view: SemanticLayer, refs: list[str], metrics: list[str]) -> list[s
     dim = bridged[0]
     assert dim.bridge is not None
     what = " et ".join(dict.fromkeys(read))
+    # In business words, never a table or a column: « La catégorie est celle des produits
+    # de la même commande : chaque avis compte une fois par catégorie distincte ».
+    members = plural(dim.label.lower())
+    shared = next((ENTITY_WORDS[w] for w in name_words(dim.bridge.key) if w in ENTITY_WORDS), None)
+    same = (
+        ""
+        if shared is None
+        else f" de la même {shared}"
+        if is_feminine(shared)
+        else f" du même {shared}"
+    )
+    counted = metric_entity(view, metrics)
+    if is_feminine(what):
+        return [
+            f"La {what} est celle des {members}{same} : chaque {counted} compte une fois par "
+            f"{what} distincte, jamais une fois par {dim.label.lower()}."
+        ]
     return [
-        f"La {what} est celle des lignes de {dim.bridge.fact} ayant le même {dim.bridge.key} : "
-        f"chaque ligne compte une fois par {what} distincte, jamais une fois par ligne."
-        if is_feminine(what)
-        else f"Le {what} est celui des lignes de {dim.bridge.fact} ayant le même "
-        f"{dim.bridge.key} : chaque ligne compte une fois par {what} distinct, jamais une "
-        "fois par ligne."
+        f"Le {what} est celui des {members}{same} : chaque {counted} compte une fois par "
+        f"{what} distinct, jamais une fois par {dim.label.lower()}."
     ]
+
+
+def metric_entity(view: SemanticLayer, metrics: list[str]) -> str:
+    """What a row of the metric's fact is (« avis » for fct_avis), in words."""
+    metric = next((m for m in (view.metric(n) for n in metrics) if m is not None), None)
+    if metric is None:
+        return "enregistrement"
+    words = [w for w in metric.fact.removeprefix("fct_").split("_") if w]
+    if not words:
+        return "enregistrement"
+    # « avis », « prix » are the same in the singular.
+    return words[0] if words[0].endswith(("is", "us", "os", "x", "z")) else singular(words[0])
 
 
 def _fixed_value(item: MartFilter) -> object | None:

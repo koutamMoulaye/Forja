@@ -107,7 +107,7 @@ def marketplace(tmp_path_factory: pytest.TempPathFactory) -> Iterator[EvalReport
 
 
 def test_marketplace_questions_pass_without_a_language_model(marketplace: EvalReport) -> None:
-    """Manual case 2: six questions across three facts (sales, payments, reviews)."""
+    """Manual case 2: ten questions across three facts (sales, payments, reviews)."""
     failures = [f"{r.id}: {r.outcome} — {r.reason}" for r in marketplace.results if not r.passed]
     assert failures == [], "\n".join(failures)
     assert all(r.path == "parser" for r in marketplace.results)

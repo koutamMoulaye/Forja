@@ -22,6 +22,7 @@ from forja_core.semantic.generate import generate_layer
 from forja_core.semantic.models import (
     Attribute,
     Metric,
+    MetricAggregation,
     SemanticDimension,
     SemanticLayer,
     SemanticOverride,
@@ -60,6 +61,11 @@ def _apply(
         target.synonyms = list(dict.fromkeys([*target.synonyms, *override.add_synonyms]))
         if override.hidden is not None:
             target.hidden = override.hidden
+        if override.validated is not None and isinstance(target, Metric):
+            target.proposed = not override.validated
+        if override.value_labels is not None and isinstance(target, Attribute):
+            merged = {**target.value_labels, **override.value_labels}
+            target.value_labels = {k: v for k, v in merged.items() if v}
     return orphans
 
 
@@ -175,10 +181,18 @@ class SemanticService:
             (p.target, key(p.synonym))
             for p in self.catalog.list_synonym_proposals(layer.project_id)
         }
+        summed = {
+            f"metric:{m.name}"
+            for m in layer.metrics
+            if m.kind == "aggregate" and m.aggregation is MetricAggregation.SUM
+        }
         for target, name, synonyms in targets:
             present = {key(s) for s in synonyms}
             for synonym in labels.french_synonyms(name):
                 if key(synonym) in present or (target, key(synonym)) in known:
+                    continue
+                if target in summed and labels.is_unit_value(synonym):
+                    # A total is never « prix » or « tarif »: that is one item's value.
                     continue
                 known.add((target, key(synonym)))
                 self.catalog.save_synonym_proposal(

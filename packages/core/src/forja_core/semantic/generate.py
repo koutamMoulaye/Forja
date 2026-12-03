@@ -7,10 +7,18 @@ creates a version when the model or the overrides changed.
 from __future__ import annotations
 
 from forja_core.gold.context import GoldContext, is_integer, is_numeric, is_temporal
+from forja_core.gold.dates import date_role
 from forja_core.gold.heuristic import QUANTITY_TOKENS
-from forja_core.gold.naming import Process, entity_of_source, process_of, source_words
+from forja_core.gold.naming import (
+    ENTITY_WORDS,
+    Process,
+    entity_of_source,
+    process_of,
+    source_words,
+)
 from forja_core.gold.plan import DATE_DIMENSION, Aggregation, Fact, GoldPlan, Measure
 from forja_core.profiling.models import PiiType
+from forja_core.profiling.naming import name_words
 from forja_core.relations.naming import singular
 from forja_core.semantic import labels
 from forja_core.semantic.models import (
@@ -125,6 +133,11 @@ def _standard_dimensions(plan: GoldPlan, fact: Fact, ctx: GoldContext) -> list[S
             attributes += [
                 _attribute(ctx, lookup.source, a.column, a.name, entity) for a in lookup.attributes
             ]
+        display = _display(attributes, dim.natural_key, entity)
+        display = _translated(attributes, display)
+        _polish(attributes, labels.entity_label(entity))
+        sources = [dim.source, *(lookup.source for lookup in dim.lookups)]
+        _value_labels(attributes, ctx, sources)
         result.append(
             SemanticDimension(
                 name=name,
@@ -134,7 +147,7 @@ def _standard_dimensions(plan: GoldPlan, fact: Fact, ctx: GoldContext) -> list[S
                 table=dim.name,
                 fact_key=fk.name,
                 table_key=dim.surrogate_key,
-                display_attribute=_display(attributes, dim.natural_key, entity),
+                display_attribute=display,
                 historized=dim.scd.value == "scd2",
                 attributes=attributes,
                 hierarchies=_hierarchies(attributes),
@@ -142,6 +155,57 @@ def _standard_dimensions(plan: GoldPlan, fact: Fact, ctx: GoldContext) -> list[S
             )
         )
     return result
+
+
+def _translated(attributes: list[Attribute], display: str | None) -> str | None:
+    """A translation merged from a lookup (category_name_english) is the main label:
+    « Catégorie » holds the translated value, the original one becomes « Catégorie (langue
+    d'origine) ». Returns the display attribute, moved to the translation if it was the
+    original."""
+    by_name = {a.name: a for a in attributes}
+    for attribute in attributes:
+        words = attribute.name.split("_")
+        if not words or words[-1] not in labels.LANGUAGE_TOKENS:
+            continue
+        original = by_name.get("_".join(words[:-1]))
+        if original is None:
+            continue
+        base = original.label
+        attribute.label = base
+        attribute.synonyms = list(dict.fromkeys([*original.synonyms, *attribute.synonyms]))
+        attribute.fallback = original.name
+        original.label = f"{base} (langue d'origine)"
+        original.synonyms = [original.label.lower(), f"{base.lower()} d'origine"]
+        if display == original.name:
+            display = attribute.name
+    return display
+
+
+def _polish(attributes: list[Attribute], entity_label: str) -> None:
+    """Identifiers named by their entity (« Identifiant produit »); descriptive numbers
+    (lengths, weights, number of photos) hidden by default, an engineer shows them."""
+    for attribute in attributes:
+        if attribute.label in ("Identifiant", "Identifiant unique"):
+            attribute.label = f"{attribute.label} {entity_label.lower()}"
+            attribute.synonyms = list(dict.fromkeys([attribute.label.lower(), *attribute.synonyms]))
+        if attribute.data_type == "number" and labels.is_descriptive_number(attribute.name):
+            attribute.hidden = True
+
+
+def _value_labels(attributes: list[Attribute], ctx: GoldContext, sources: list[str]) -> None:
+    """Readable labels of coded values (credit_card → Carte de crédit), read from the
+    most frequent values of the profile (they never leave this process)."""
+    for attribute in attributes:
+        if attribute.data_type != "text" or attribute.pii is not None:
+            continue
+        for source in sources:
+            silver = ctx.sources.get(source)
+            profile = silver.profiles.get(attribute.column) if silver else None
+            if profile is not None:
+                found = labels.code_labels(str(v.value) for v in profile.top_values)
+                if found:
+                    attribute.value_labels = found
+                break
 
 
 def dim_entity(name: str) -> str:
@@ -169,6 +233,8 @@ def _degenerate(fact: Fact, ctx: GoldContext) -> SemanticDimension | None:
     for attribute in attributes:
         if labels.tokens(attribute.name) & _ID_TOKENS:
             attribute.filterable = False  # identifiers: too many values to resolve
+    _polish(attributes, labels.entity_label(entity))
+    _value_labels(attributes, ctx, [fact.source, *(j.source for j in fact.joins)])
     return SemanticDimension(
         name=entity,
         label=labels.entity_label(entity),
@@ -561,6 +627,25 @@ def _fact_metrics(
                 )
             )
 
+    if (
+        amount is not None
+        and lines is not None
+        and quantity in (None, lines)
+        and labels.tokens(amount.column or amount.name) & PRICE_TOKENS
+        and "prix_moyen" not in by_name
+    ):
+        # The amount sums the price of each line: the average price is per line.
+        average_price = _ratio(
+            "prix_moyen",
+            "Prix moyen",
+            amount,
+            lines,
+            f"{amount.label} divisé par le nombre de lignes : prix moyen d'un article",
+        )
+        average_price.synonyms = list(labels.METRIC_SYNONYMS.get("prix_moyen", []))
+        metrics.append(average_price)
+        by_name["prix_moyen"] = average_price
+
     # Unit values are never averaged: a price is the ratio of an amount by a quantity.
     for measure in fact.measures:
         if measure.aggregation not in (Aggregation.AVG, Aggregation.NONE):
@@ -731,6 +816,127 @@ def _formula(metrics: list[Metric], name: str | None) -> str:
     return found.formula if found else str(name)
 
 
+# Delays between two dates of the life of a record, by their roles (gold.dates): the
+# first date, the second, the metric and its words. Positive when the second is later.
+_DELAYS: tuple[tuple[str, str, str, str, list[str]], ...] = (
+    (
+        "achat",
+        "livraison",
+        "delai_livraison",
+        "Délai de livraison",
+        ["délai", "délai moyen", "durée de livraison", "temps de livraison"],
+    ),
+    (
+        "achat",
+        "livraison estimée",
+        "delai_livraison_estime",
+        "Délai de livraison estimé",
+        ["délai estimé", "délai de livraison prévu", "délai annoncé"],
+    ),
+    (
+        "livraison estimée",
+        "livraison",
+        "retard_livraison",
+        "Retard de livraison",
+        ["retard", "retard moyen", "avance"],
+    ),
+)
+
+
+def _delay_metrics(fact: Fact) -> list[Metric]:
+    """Average delays in days between dates of the fact in a logical order (purchase,
+    then delivery): proposed to an engineer, non-additive."""
+    by_role: dict[str, str] = {}
+    columns: dict[str, str] = {}
+    for key in fact.date_keys:
+        if key.grain == "day":
+            by_role.setdefault(key.role or date_role(key.column)[0], key.name)
+            columns[key.name] = key.column
+    metrics: list[Metric] = []
+    for first, second, name, label, synonyms in _DELAYS:
+        if first not in by_role or second not in by_role:
+            continue
+        interval = [by_role[first], by_role[second]]
+        days, count = f"{name}_jours", f"nb_{name}"
+        # order_delivered_customer_date: a delivery to the customer.
+        about = next(
+            (
+                ENTITY_WORDS[w]
+                for c in (columns[k] for k in interval)
+                for w in name_words(c)
+                if w in ENTITY_WORDS and ENTITY_WORDS[w] not in _RECORD_ENTITIES
+            ),
+            None,
+        )
+        metrics += [
+            Metric(
+                name=days,
+                label=f"{label} cumulé",
+                fact=fact.name,
+                aggregation=MetricAggregation.SUM,
+                interval=interval,
+                formula=f"sum(jours entre {first} et {second})",
+                additivity=Additivity.ADDITIVE,
+                unit="jours",
+                format=MetricFormat.INTEGER,
+                hidden=True,
+            ),
+            Metric(
+                name=count,
+                label=f"Lignes avec {label.lower()}",
+                fact=fact.name,
+                aggregation=MetricAggregation.COUNT,
+                interval=interval,
+                formula=f"count(jours entre {first} et {second})",
+                additivity=Additivity.ADDITIVE,
+                format=MetricFormat.INTEGER,
+                hidden=True,
+            ),
+            Metric(
+                name=name,
+                label=label,
+                description=(
+                    f"{label} moyen en jours, de la date d'{first} à la date de {second}"
+                    if first[0] in "aeiouy"
+                    else f"{label} moyen en jours, de la date de {first} à la date de {second}"
+                )
+                + " ; les lignes sans l'une des deux dates sont exclues.",
+                fact=fact.name,
+                kind="ratio",
+                numerator=days,
+                denominator=count,
+                formula=f"moyenne(jours entre {first} et {second})",
+                additivity=Additivity.NON_ADDITIVE,
+                unit="jours",
+                format=MetricFormat.DECIMAL,
+                synonyms=list(dict.fromkeys([label.lower(), *_averaged(label), *synonyms])),
+                proposed=True,
+                about=about,
+            ),
+        ]
+    return metrics
+
+
+# Words naming the record whose dates they are, not who the delay is about.
+_RECORD_ENTITIES = frozenset({"commande", "ligne", "vente", "avis", "paiement", "livraison"})
+
+
+def _averaged(label: str) -> list[str]:
+    """« Délai de livraison » → « délai moyen de livraison », « délai moyen »: how an
+    average is asked for."""
+    head, _, rest = label.lower().partition(" ")
+    feminine = head.endswith("e")
+    average = "moyenne" if feminine else "moyen"
+    return [f"{head} {average} {rest}".strip()]
+
+
+def _delay_fact(plan: GoldPlan) -> Fact | None:
+    """The fact the delays are read from: of those holding the dates, the one with the
+    most axes (sales lines reach products, sellers and customers)."""
+    holding = [f for f in plan.facts if _delay_metrics(f)]
+    return max(holding, key=lambda f: len(f.foreign_keys), default=None)
+
+
 def generate_layer(
     plan: GoldPlan, ctx: GoldContext
 ) -> tuple[list[Metric], list[SemanticDimension], str | None]:
@@ -740,9 +946,12 @@ def generate_layer(
     dimension with a link per fact; metric names are unique in the layer."""
     metrics: list[Metric] = []
     dimensions: list[SemanticDimension] = []
+    delays = _delay_fact(plan)
     for fact in plan.facts:
         time_dims = _time_dimensions(fact)
         fact_metrics = _fact_metrics(fact, [t.name for t in time_dims], ctx, plan)
+        if delays is not None and fact.name == delays.name:
+            fact_metrics += _delay_metrics(fact)
         _unique_metrics(metrics, fact_metrics, fact)
         metrics += fact_metrics
         for dim in _standard_dimensions(plan, fact, ctx):

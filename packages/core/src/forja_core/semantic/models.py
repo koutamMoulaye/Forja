@@ -88,6 +88,22 @@ class Metric(BaseModel):
         description="Shown to engineers only (the number of fact rows): analysts and the "
         "agent do not see it",
     )
+    interval: list[str] | None = Field(
+        default=None,
+        min_length=2,
+        max_length=2,
+        description="Days from the first date key column of the fact to the second (a "
+        "delivery delay); rows missing either date are left out of it",
+    )
+    proposed: bool = Field(
+        default=False,
+        description="Derived by Forja (a delay between two dates): an engineer validates it",
+    )
+    about: str | None = Field(
+        default=None,
+        description="Dimension the metric is about though it does not count it (a delivery "
+        "to the customer): « par État » is then the customer's state",
+    )
 
 
 class Attribute(BaseModel):
@@ -106,6 +122,16 @@ class Attribute(BaseModel):
         default_factory=list,
         description="Degenerate attribute shared by several facts: the facts holding the "
         "column (empty: every fact of the dimension)",
+    )
+    fallback: str | None = Field(
+        default=None,
+        description="Attribute of the same dimension read when this one is empty (the "
+        "original category when its translation is missing)",
+    )
+    value_labels: dict[str, str] = Field(
+        default_factory=dict,
+        description="Readable label of coded values (credit_card → Carte de crédit), shown "
+        "in charts, tables and exports; filters still read the stored value",
     )
 
 
@@ -278,6 +304,14 @@ class SemanticOverride(BaseModel):
     )
     add_synonyms: list[str] = Field(default_factory=list, description="Added to the synonyms")
     hidden: bool | None = None
+    validated: bool | None = Field(
+        default=None, description="Metric proposed by Forja: validated by an engineer"
+    )
+    value_labels: dict[str, str] | None = Field(
+        default=None,
+        description="Attribute: readable labels of coded values, merged into the generated "
+        "ones (an empty label restores the stored value)",
+    )
     updated_by: str | None = None
     updated_at: datetime | None = None
 

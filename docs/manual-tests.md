@@ -132,3 +132,50 @@ métier générique.
 | MT-57 | 1 bis | « labellisés par année » | « par année d'appellation » à proposer ; graphique limité à 2023-2024. | Mineur | en cours | [#10](https://github.com/koutamMoulaye/Forja/pull/10) : les deux options sont proposées pour chaque date secondaire (événements d'abord, quatre options au plus) ; « Par année d'appellation » compte par cette date les seuls musées qui en ont une ; une courbe ne place plus de point sans date. Le graphique 2023-2024 n'a pas été reproduit sur la fixture (les requêtes du retest ne sont pas dans le catalogue local). Test : `test_mt57_*`. |
 | MT-58 | 1 bis | Libellés entre lots | 19 régions en 2022 contre 18 en 2023. | Mineur | en cours | [#10](https://github.com/koutamMoulaye/Forja/pull/10) : le profilage compare les écritures d'un même libellé (casse, accents, tirets, espaces) sur toutes les versions de la source ; la règle « Harmoniser les libellés » (refusable) écrit la forme la plus fréquente au nettoyage ; une nouvelle écriture dans un lot suivant s'ajoute et le plan le signale. Test : `test_mt58_*`. |
 | MT-59 | 1 bis | Synthèse | Phrases longues, minuscule en tête. | Cosmétique | en cours | [#10](https://github.com/koutamMoulaye/Forja/pull/10) : trois phrases au plus, une idée chacune, majuscule en tête ; le reste (trois premiers, points haut et bas, répartition) dans « Détails » dépliable. Test : `test_mt59_*`, `test_mt26_*` à `test_mt28_*`. |
+
+## Cas 2, lot 4 (1er décembre 2026)
+
+Projet local « Cas 2 – Olis » (modèle construit), fournisseur IA « Aucun ». Rejoué en test
+sur la fixture `tests/fixtures/marketplace.py` (`tests/test_manual_case_2_batch_4.py`, un
+test par point), la fixture gagnant la ville « maripa » ; questions de l'agent :
+`tests/agent_eval/marketplace.py`, 10 questions, mode parseur sans LLM. Les 9 questions du
+test manuel ont été rejouées avant et après sur une copie des données locales (jamais
+commitée).
+
+Cause exacte de MT-60 : la question seule était juste (6 155 806,98 sur 27 états). La
+relance « SP c'est quel état ? » a été lue comme un affinage : « SP » se trouve dans trois
+attributs, proposés « SP (état) », « sp », « SP (état) » ; l'option « sp » choisie était
+la **ville du vendeur**. La réponse tapée ensuite à la question « État » a été insérée à
+la place du mot dans la phrase précédente (« SP c'est quel Chiffre d'affaires par État du
+client en 2017 ? »), et le choix « sp » a été conservé : filtre `vendeur.seller_city = sp`,
+8 états, 1 876,16.
+
+| N° | Cas | Étape | Constat | Gravité | Statut | Correction |
+|---|---|---|---|---|---|---|
+| MT-60 | 2 | « Chiffre d'affaires par État du client en 2017 » | 1 876,16 sur 8 lignes au lieu de 6 155 806,98 sur 27 états. | Bloquant | en cours | [#20](https://github.com/koutamMoulaye/Forja/pull/20) : options de valeur qualifiées par leur attribut et leur entité (« SP (État du client) », « sp (Ville du vendeur) ») ; une réponse tapée qui est une question complète est posée telle quelle, choix antérieurs oubliés ; un qualificatif (« du client », « de la commande ») désigne l'attribut de l'entité citée, sans relire « commande » comme une mesure ; sans qualificatif, question avec les options. Tests : `test_mt60_*` (les deux formulations donnent le même résultat). |
+| MT-61 | 2 | « Chiffre d'affaires du client Maria » | Ville « maripa » proposée. | Bloquant | en cours | [#20](https://github.com/koutamMoulaye/Forja/pull/20) : une valeur n'est reconnue que mot pour mot (casse, accents, pluriel mis à part), jamais par une écriture voisine ; un nom propre après une entité sans attribut de nom est refusé : « Les données de ce projet ne contiennent pas de noms de clients ». Test : `test_mt61_*`. |
+| MT-62 | 2 | Identifiants | Empreintes `customer_unique_id` affichées comme libellés. | Majeur | en cours | [#20](https://github.com/koutamMoulaye/Forja/pull/20) : un identifiant technique sans libellé est abrégé pour un analyst (« Client 6dfbb6 », stable par membre) ; la synthèse n'en cite jamais un brut. Test : `test_mt62_*`. |
+| MT-63 | 2 | Délais | Aucune mesure de délai. | Majeur | en cours | [#20](https://github.com/koutamMoulaye/Forja/pull/20) : « Délai de livraison », « Délai de livraison estimé », « Retard de livraison » proposés quand un fait porte des dates d'un même cycle : moyennes en jours, non additives, synonymes (délai, durée, temps de livraison, retard), lignes sans date exclues et comptées dans un contrôle ; « à valider » par un engineer dans la couche sémantique. Test : `test_mt63_*`. |
+| MT-64 | 2 | « Délai moyen de livraison par État » | Question puis refus. | Majeur | en cours | [#20](https://github.com/koutamMoulaye/Forja/pull/20) : répond par le parseur, par état du client (la date de livraison est celle du client), en jours. Test : `test_mt64_*` (= fichiers). |
+| MT-65 | 2 | Catégorie | Valeur portugaise en libellé principal, traduction en « Catégorie (anglais) ». | Mineur | en cours | [#20](https://github.com/koutamMoulaye/Forja/pull/20) : « Catégorie » porte la traduction, « Catégorie (langue d'origine) » la valeur source, qui remplace une traduction manquante. Test : `test_mt65_*`. |
+| MT-66 | 2 | Synonymes proposés | « prix », « tarif », « prix catalogue » pour Chiffre d'affaires. | Majeur | en cours | [#20](https://github.com/koutamMoulaye/Forja/pull/20) : jamais de synonyme de valeur unitaire pour une somme ; « Prix moyen » (montant ÷ lignes, non additive) proposé à la place. Test : `test_mt66_*`. |
+| MT-67 | 2 | « Ce que Forja sait mesurer » | « Nombre d'enregistrements… » listé aux analysts. | Mineur | en cours | [#20](https://github.com/koutamMoulaye/Forja/pull/20) : mesures techniques jamais listées ni suggérées. Test : `test_mt67_*`. |
+| MT-68 | 2 | Dimensions | Longueurs, photos, dimensions physiques en axes ; « Identifiant » seul. | Mineur | en cours | [#20](https://github.com/koutamMoulaye/Forja/pull/20) : nombres descriptifs masqués par défaut (un engineer peut les afficher) ; « Identifiant produit ». Test : `test_mt68_*`. |
+| MT-69 | 2 | Valeurs codées | credit_card, debit_card, not_defined. | Mineur | en cours | [#20](https://github.com/koutamMoulaye/Forja/pull/20) : libellés lisibles proposés (« Carte de crédit »…), modifiables dans la couche sémantique, appliqués aux graphiques, tableaux et data marts publiés ; les filtres lisent la valeur stockée. Test : `test_mt69_*`. |
+| MT-70 | 2 | Plus de 15 catégories | Tableau pour 27 états. | Mineur | en cours | [#20](https://github.com/koutamMoulaye/Forja/pull/20) : toujours les 10 premiers en barres et « Autres » ; une moyenne ou un comptage distinct n'a pas de valeur « Autres », le classement complet donne chacune. Test : `test_mt72_*` (fixture musées). |
+| MT-71 | 2 | Axe temporel | Étiquettes qui se chevauchent. | Cosmétique | en cours | [#20](https://github.com/koutamMoulaye/Forja/pull/20) : mois abrégés (« janv. 17 »), une étiquette sur N selon la place, la dernière seulement si elle a la sienne. Test : `apps/web/src/lib/agent/chart.test.ts`. |
+| MT-72 | 2 | Accords et titres | « 5 mode de paiements » ; note citant `fct_ventes` et `order_id`. | Cosmétique | en cours | [#20](https://github.com/koutamMoulaye/Forja/pull/20) : pluriel sur le nom principal (« 5 modes de paiement ») ; note en mots métier (« la catégorie est celle des produits de la même commande : chaque avis compte une fois… »). Tests : `test_mt70_*`, `test_mt71_*`. |
+
+Les 9 questions sur la copie des données locales, avant et après :
+
+| Question | Avant | Après |
+|---|---|---|
+| Chiffre d'affaires par mois en 2017 | 6 155 806,98, 12 mois | identique |
+| Chiffre d'affaires par État du client en 2017 | 1 876,16 sur 8 lignes (après la relance « SP c'est quel état ? ») | 6 155 806,98, 27 états, 10 barres et « Autres » ; la même conversation donne ce résultat |
+| Chiffre d'affaires par customer state en 2017 | 6 155 806,98, 27 états | identique |
+| Top 10 des catégories par chiffre d'affaires | 8 475 957,56, noms portugais | 8 475 957,56, catégories traduites (health_beauty en tête) |
+| Montant total payé par mode de paiement | 16 008 872,12, « 5 mode de paiements », credit_card | 16 008 872,12, « 5 modes de paiement », Carte de crédit |
+| Nombre de clients par État | 27 états (SP 39 971), tableau | identique, 10 barres et « Autres » |
+| Délai moyen de livraison par État | question, puis refus | 27 états, en jours (AP 28,22 en tête), sans LLM |
+| Note moyenne des avis par catégorie | 74 catégories, tableau, note citant `fct_ventes` | 74 catégories, 10 barres et « Autres », note en mots métier |
+| Chiffre d'affaires du client Maria | ville « maripa » proposée puis filtrée | refus : aucune donnée de nom de client |

@@ -119,6 +119,8 @@ export type SemanticRow = {
   description: string;
   /** Engineers only (the number of fact rows). */
   technical?: boolean;
+  /** Derived by Forja (a delay between two dates), waiting for an engineer. */
+  proposed?: boolean;
 };
 
 /** Specs of the data marts that are not drafts, to count where an element is used. */
@@ -139,6 +141,7 @@ export function metricRows(layer: SemanticLayer, marts: MartRequest[]): Semantic
     formula: metric.formula,
     kind: ADDITIVITY[metric.additivity].label,
     technical: metric.technical ?? false,
+    proposed: metric.proposed ?? false,
     synonyms: metric.synonyms ?? [],
     marts: used.filter((spec) => spec.metrics.includes(metric.name)).length,
     hidden: metric.hidden ?? false,

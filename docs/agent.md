@@ -417,7 +417,7 @@ modèle ; le jeu complet de 20 questions reste à passer sur un modèle cloud
 
 ### Questions du cas 2 (fixture « marketplace », plusieurs faits)
 
-`tests/agent_eval/marketplace.py` : six questions sur la fixture
+`tests/agent_eval/marketplace.py` : dix questions sur la fixture
 `tests/fixtures/marketplace.py` (9 fichiers de forme Olist), mode parseur sans LLM
 (`tests/test_agent_eval.py`). Le modèle a trois faits (ventes, paiements, avis) : une
 dimension commune à plusieurs faits (client, date d'achat) est une seule dimension
@@ -434,9 +434,31 @@ comptages distincts, une somme y est refusée avec son explication.
 | o04 | Montant total payé par mode de paiement | payment_value par mode de paiement | total = source paiements, sans démultiplication |
 | o05 | Nombre de clients par État | clients distincts (identifiant stable) par état | = source |
 | o06 | Note moyenne des avis par catégorie | note moyenne par catégorie, via les lignes de la commande | un avis compte une fois par catégorie de sa commande |
+| o07 | Chiffre d'affaires par customer state en 2017 | même data mart que o02 | les deux formulations donnent le même résultat |
+| o08 | Délai moyen de livraison par État | délai de livraison (jours) par état du client | = jours entre achat et livraison dans les fichiers |
+| o09 | Chiffre d'affaires du client Maria | refus : aucune donnée de nom de client | jamais la ville « maripa » |
+| o10 | Prix moyen par catégorie | prix moyen (CA ÷ lignes) par catégorie traduite | = source |
 
-Score : **0/6** avant (aucun modèle utilisable sans relations confirmées ; avec, faits et
-noms faux), **6/6** après, toutes par le parseur.
+Score : **0/6** avant le lot 3 (aucun modèle utilisable sans relations confirmées ; avec,
+faits et noms faux), **6/6** après ; lot 4 : **10/10**, toutes par le parseur.
+
+### Qualificatifs, valeurs et noms de personnes (lot 4)
+
+- Un attribut ambigu suivi de son entité (« État du client », « état de la commande »)
+  est celui de cette entité ; les mots de l'entité ne sont pas relus comme une mesure
+  (« de la commande » n'ajoute pas le nombre de commandes). Sans qualificatif, l'agent
+  demande, avec chaque option.
+- Une option de valeur dit toujours à qui elle est : « SP (État du client) », « sp (Ville
+  du vendeur) ».
+- Une réponse tapée qui est une question complète (mesure et axe, période ou grain) est
+  posée comme telle : elle n'est jamais insérée dans la phrase précédente, et les choix
+  antérieurs de la conversation sont oubliés.
+- Une valeur n'est reconnue que mot pour mot (casse, accents et pluriel mis à part) :
+  jamais par une écriture voisine (« Maria » n'est pas « maripa »). Un nom propre après
+  une entité dont les données n'ont aucun nom (client) est refusé clairement.
+- Un identifiant technique sans libellé (`customer_unique_id`) est abrégé pour un lecteur
+  sans accès en clair (« Client 6dfbb6 », stable par membre), et la phrase de synthèse
+  n'en cite jamais un brut, quel que soit le lecteur.
 
 ### Proposition du modèle : heuristique d'abord, IA à la demande
 

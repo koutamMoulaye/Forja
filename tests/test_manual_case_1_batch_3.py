@@ -114,6 +114,27 @@ def _write(path: Path, regions: list[str]) -> None:
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+def test_mt72_beyond_fifteen_members_even_an_average_is_ten_bars(
+    museums: tuple[AppState, Project],
+) -> None:
+    """Batch 4: a distinct count cannot be added up, yet beyond fifteen members the answer
+    is still the first ten bars and « Autres » (with no value), never a long table."""
+    from forja_core.agent.insight import build_insight
+
+    state, project = museums
+    latest = _ask(state, project, "Nombre de musées par ville")
+    assert latest.preview is not None and latest.spec is not None
+    axis, metric = (c.name for c in latest.preview.columns)
+    # The same answer over twenty towns (the fixture has thirteen).
+    rows = [{axis: f"Ville {i:02d}", metric: i % 7 + 1} for i in range(20)]
+    layer = state.semantic.current(project.id)
+    insight = build_insight(latest.preview.columns, rows, len(rows), latest.spec, layer)
+    assert insight.visual == "bars"
+    assert len(insight.points) == 11 and insight.points[-1].label == "Autres"
+    assert insight.points[-1].value is None
+    assert insight.others == 10 and len(insight.ranking) == 20
+
+
 def test_mt58_label_variants_harmonized_across_versions(tmp_path: Path) -> None:
     state = AppState.build(shop_settings(tmp_path / "root"))
     try:
